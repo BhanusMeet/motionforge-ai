@@ -1,18 +1,35 @@
 import { useState } from 'react'
 import { getThresholds } from '../../engine/movementAnalyzer.js'
 import { MIN_CORRECTIONS } from '../../engine/personalize.js'
+import { EXERCISES } from '../../exercises/catalog.js'
 import { usePeople, useSessions } from '../../hooks/useStore.js'
 import { addPerson, selectPerson, updatePerson } from '../../utils/storage.js'
 
+const degrees = (v) => `${Math.round(v)}°`
+const percentOf = (what) => (v) => `${Math.round(Math.abs(v) * 100)}% of ${what}`
 const LEARNED_LABELS = {
-  maxLean: ['Forward lean allowed', (v) => `${Math.round(v)}°`],
-  maxHeelRise: ['Heel lift allowed', (v) => `${Math.round(v * 100)}% of thigh length`],
-  minKneeGap: ['Knee spacing needed', (v) => `${Math.round(v * 100)}% of foot spacing`],
-  maxTilt: ['Shoulder tilt allowed', (v) => `${Math.round(v)}°`],
-  maxHipShift: ['Sideways shift allowed', (v) => `${Math.round(v * 100)}% of thigh length`],
-  minStance: ['Foot spacing needed', (v) => `${Math.round(v * 100)}% of shoulder width`],
-  goodDepth: ['Depth to aim for', (v) => `${Math.round(v * 100)}%`],
-  minDownMs: ['Fastest way down', (v) => `${(v / 1000).toFixed(1)} sec`],
+  maxLean: ['Body lean allowed', degrees],
+  maxHeelRise: ['Heel lift allowed', percentOf('thigh length')],
+  minKneeGap: ['Knee spacing needed', percentOf('foot spacing')],
+  maxTilt: ['Shoulder tilt allowed', degrees],
+  maxHipShift: ['Sideways shift allowed', percentOf('thigh length')],
+  minStance: ['Foot spacing needed', percentOf('shoulder width')],
+  goodDepth: ['Range to aim for', percentOf('full range')],
+  minDownMs: ['Fastest first half', (v) => `${(v / 1000).toFixed(2)} sec`],
+  maxSag: ['Hip sag allowed', percentOf('body length')],
+  maxPike: ['Hip rise allowed', percentOf('body length')],
+  minStep: ['Step length needed', percentOf('hip height')],
+  maxElbowDrift: ['Elbow drift allowed', degrees],
+  maxSwing: ['Body swing allowed', degrees],
+  maxUneven: ['Difference between arms allowed', (v) => (v < 1 ? percentOf('torso length')(v) : degrees(v))],
+  minElbow: ['Elbow angle needed', degrees],
+  maxRaise: ['Highest arm angle', degrees],
+  minKnee: ['Knee angle needed', degrees],
+  maxArm: ['Arm reach allowed', degrees],
+  maxKnee: ['Widest knee angle', degrees],
+  minFeet: ['Foot spacing needed', percentOf('shoulder width')],
+  maxChamber: ['Knee bend before the kick', degrees],
+  minExtend: ['Leg extension needed', degrees],
 }
 
 function NumberField({ label, unit, value, min, max, onSave }) {
@@ -43,8 +60,11 @@ export function PersonSettings() {
   const [newName, setNewName] = useState('')
   const save = (patch) => updatePerson(person.id, patch)
 
-  const reps = sessions.filter((s) => s.exerciseId === 'squat').flatMap((s) => s.repLog ?? [])
-  const { learned, base } = getThresholds('squat', { level: person.level, reps })
+  const lessons = EXERCISES.flatMap((exercise) => {
+    const reps = sessions.filter((s) => s.exerciseId === exercise.id).flatMap((s) => s.repLog ?? [])
+    const { learned, base } = getThresholds(exercise.id, { level: person.level, reps })
+    return Object.entries(learned).map(([key, value]) => ({ exercise, key, value, usual: base[key] }))
+  })
 
   return (
     <div className="space-y-6 py-4">
@@ -73,22 +93,22 @@ export function PersonSettings() {
         <NumberField label="Height" unit="cm" value={person.heightCm} min={100} max={230} onSave={(heightCm) => save({ heightCm })} />
       </div>
       <p className="text-sm text-mute">
-        Experience sets how deep your squats should go. Weight is used to estimate calories. Height is only stored
+        Experience sets how far each movement should go. Weight is used to estimate calories. Height is only stored
         with your exported data for now.
       </p>
 
       <section>
         <h3 className="font-semibold">What MotionForge has learned about {person.name}</h3>
-        {Object.keys(learned).length === 0 ? (
+        {lessons.length === 0 ? (
           <p className="mt-1 text-mute">
-            Nothing yet. After a squat workout, correct any rep it judged wrongly. After {MIN_CORRECTIONS} corrections of
+            Nothing yet. After a workout, correct any rep it judged wrongly. After {MIN_CORRECTIONS} corrections of
             the same kind, it adjusts that limit for this person.
           </p>
         ) : (
           <ul className="mt-2 space-y-1">
-            {Object.entries(learned).map(([key, value]) => {
+            {lessons.map(({ exercise, key, value, usual }) => {
               const [label, format] = LEARNED_LABELS[key]
-              return <li key={key} className="text-mute"><span className="text-white">{label}:</span> {format(value)} instead of {format(base[key])}</li>
+              return <li key={exercise.id + key} className="text-mute"><span className="text-white">{exercise.name}, {label.toLowerCase()}:</span> {format(value)} instead of {format(usual)}</li>
             })}
           </ul>
         )}

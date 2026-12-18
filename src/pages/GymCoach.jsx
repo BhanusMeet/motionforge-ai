@@ -6,8 +6,7 @@ export default function GymCoach() {
   return (
     <>
       <PageHeader title="Gym coach">
-        The bodyweight squat has automatic rep counting and form feedback. The other exercises have live body
-        tracking and positioning help, and you count the reps yourself.
+        Every exercise is counted for you, and each rep is marked right or wrong. Pick one, then step back.
       </PageHeader>
       <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {EXERCISES.filter((e) => e.mode === 'gym').map((e) => (

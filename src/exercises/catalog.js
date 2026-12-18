@@ -40,6 +40,19 @@ export const EXERCISES = [
     cues: ['Take a long enough step to stay stable', 'Lower your back knee toward the floor', 'Keep your torso upright'],
   },
   {
+    id: 'glute-bridge', mode: 'gym', name: 'Glute bridge', type: 'reps',
+    views: ['side'], regions: FULL_BODY, joints: ['hip', 'knee'],
+    cues: ['Lie on your back with your knees bent', 'Keep your feet close to your hips', 'Lift until shoulders, hips and knees line up'],
+    cameraTip: 'Put the camera low, close to floor height.',
+  },
+  {
+    id: 'jumping-jack', mode: 'gym', name: 'Jumping jack', type: 'reps',
+    views: ['front'], regions: FULL_BODY, joints: ['shoulder'],
+    cues: ['Bring your arms all the way up', 'Jump your feet wider than your shoulders', 'Land softly'],
+    cameraTip: 'Leave space above your head and on both sides.',
+    positioning: { maxBodySize: 0.8 },
+  },
+  {
     id: 'bicep-curl', mode: 'gym', name: 'Bicep curl', type: 'reps', weighted: true,
     views: ['front', 'side'], regions: UPPER_BODY, joints: ['elbow', 'shoulder'], frontJoints: [],
     cues: ['Keep your elbows beside your ribs', 'Avoid swinging your body', 'Lower the weight slowly'],

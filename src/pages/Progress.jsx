@@ -54,12 +54,11 @@ export default function Progress() {
           {trend.length ? (
             <>
               <FormTrendChart data={trend} />
-              <p className="mt-3 text-sm text-mute">Average rep score per workout. An estimate from the camera, not a coach's assessment.</p>
+              <p className="mt-3 text-sm text-mute">Form score of each workout. An estimate from the camera, not a coach's assessment.</p>
             </>
           ) : (
             <p className="max-w-sm text-mute">
-              No scores yet. Form is analyzed for the bodyweight squat, so the trend starts with your first saved
-              squat workout.
+              No scores yet. The trend starts with the next workout you save.
             </p>
           )}
         </section>
@@ -71,7 +70,7 @@ export default function Progress() {
           {getPersonalRecords(sessions).map((r) => (
             <tr key={r.exerciseId}>
               <td className="py-3 pr-4 font-medium">{nameOf(r.exerciseId)}</td>
-              <td className="py-3 pr-4">{r.bestSet ? `${r.bestSet} reps` : 'No reps'}</td>
+              <td className="py-3 pr-4">{r.bestHoldMs ? `${formatDuration(r.bestHoldMs)} held` : r.bestSet ? `${r.bestSet} reps` : 'No reps'}</td>
               <td className="py-3 pr-4">{r.heaviestKg ? `${r.heaviestKg} kg` : <span className="text-mute">None</span>}</td>
               <td className="py-3 pr-4">{formatDuration(r.longestMs)}</td>
             </tr>
@@ -87,7 +86,7 @@ export default function Progress() {
               <td className="py-2 pr-4 font-medium">{nameOf(s.exerciseId)}{s.loadKg ? `, ${s.loadKg} kg` : ''}</td>
               <td className="whitespace-nowrap py-2 pr-4">{formatDate(s.startedAt)}</td>
               <td className="py-2 pr-4">{s.sets.length}</td>
-              <td className="whitespace-nowrap py-2 pr-4">{s.repSource === 'auto' ? sessionReps(s) : s.sets.length ? `${sessionReps(s)} by hand` : 0}</td>
+              <td className="whitespace-nowrap py-2 pr-4">{s.holdMs ? `${formatDuration(s.holdMs)} held` : s.repSource === 'auto' ? sessionReps(s) : s.sets.length ? `${sessionReps(s)} by hand` : 0}</td>
               <td className="py-2 pr-4">{Number.isFinite(s.formScore) ? `${Math.round(s.formScore)}%` : <span className="text-mute">Not measured</span>}</td>
               <td className="whitespace-nowrap py-2 pr-4">{formatDuration(s.durationMs)}</td>
               <td className="py-2 text-right">
@@ -109,7 +108,7 @@ export default function Progress() {
 
 function Table({ head, children }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full min-w-xl text-left tabular-nums">
         <thead className="border-b border-line text-mute">
           <tr>{head.map((h, i) => <th key={i} scope="col" className="py-2 pr-4 font-normal">{h || <span className="sr-only">Actions</span>}</th>)}</tr>

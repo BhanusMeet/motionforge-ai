@@ -27,11 +27,12 @@ export const SQUAT_THRESHOLDS = {
   maxLeanGain: 15, // degrees the torso may tip further forward on the way up
   bendLean: 45, // leaning this far with hardly any knee bend is not a squat
   bendDepth: 0.3,
-  minDownMs: 500,
+  minDownMs: 430,
   faultHoldMs: 150, // a fault must last this long, so one bad frame never counts
   standStillMs: 600,
   lostAfterMs: 400,
   recalibrateAfterMs: 2000,
+  stuckAfterMs: 10000,
 }
 
 const { LEFT_SHOULDER, RIGHT_SHOULDER, LEFT_HIP, RIGHT_HIP, LEFT_KNEE, RIGHT_KNEE, LEFT_ANKLE, RIGHT_ANKLE, LEFT_HEEL, RIGHT_HEEL, LEFT_FOOT_INDEX, RIGHT_FOOT_INDEX } = LM
@@ -62,7 +63,7 @@ export const SQUAT_LEARNABLE = {
   shift: { threshold: 'maxHipShift', metric: 'shift', bound: 0.4 },
   stance: { threshold: 'minStance', metric: 'stance', bound: 0.35 },
   depth: { threshold: 'goodDepth', metric: 'depth', bound: 0.6 },
-  tempo: { threshold: 'minDownMs', metric: 'downMs', bound: 350 },
+  tempo: { threshold: 'minDownMs', metric: 'downMs', bound: 300 },
 }
 
 /** Depth to aim for, by training experience. */
@@ -131,6 +132,7 @@ export function createAnalyzer({ view, thresholds } = {}) {
   let standing = null // measurements while upright: { thigh, ratio, heel, hipOffset }
   let still = null // running totals while waiting for a steady stance
   let lastSeenAt = null
+  let restAt = 0 // last time upright
   let depth = 0
   let depthAt = null
   let since = {} // fault -> time it appeared, for faults present right now
@@ -289,6 +291,13 @@ export function createAnalyzer({ view, thresholds } = {}) {
       depthAt = now
 
       const { phase, event } = counter.update(depth, now)
+      if (phase === 'rest') restAt = now
+      else if (now - restAt > cfg.stuckAfterMs) {
+        // They moved closer or further away, so the old standing position no longer fits.
+        this.interrupt()
+        standing = null
+        return { status: 'calibrating', phase: 'rest', depth: 0, faults: [], event: null }
+      }
       if (!event) {
         if (phase === 'rest') {
           // Between reps only one thing is worth saying: that this bend is not a squat.

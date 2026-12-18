@@ -12,7 +12,7 @@ import { RepReview } from '../components/RepCounter/RepReview.jsx'
 import { WorkoutTimer } from '../components/WorkoutTimer/WorkoutTimer.jsx'
 import { createFeedbackEngine } from '../engine/feedbackEngine.js'
 import { createHandRaise } from '../engine/handRaise.js'
-import { createAnalyzer, getFaults, getThresholds, hasAnalysis } from '../engine/movementAnalyzer.js'
+import { createAnalyzer, getDirection, getFaults, getTexts, getThresholds } from '../engine/movementAnalyzer.js'
 import { checkPosition, createSteadyFlag, describeMissing, findMissingRegions } from '../engine/positionCheck.js'
 import { beep, speak, stopSpeaking } from '../engine/speech.js'
 import { useCamera } from '../hooks/useCamera.js'
@@ -43,8 +43,9 @@ export default function LiveSession({ exercise }) {
   const navigate = useNavigate()
   const { list: people, person } = usePeople()
   const history = useSessions()
-  const analyzed = hasAnalysis(exercise.id)
+  const isHold = exercise.type === 'hold'
   const faults = getFaults(exercise.id)
+  const texts = getTexts(exercise.id)
   const backTo = exercise.mode === 'gym' ? '/gym' : '/martial-arts'
 
   const videoRef = useRef(null)
@@ -71,6 +72,7 @@ export default function LiveSession({ exercise }) {
   const analyzer = useRef(null)
   const verdict = useRef(null) // { tone, text, until }
   const reachedDepth = useRef(false)
+  const [hold, setHold] = useState({ heldMs: 0, goodMs: 0, faultMs: {} }) // timed holds only
   const [results, setResults] = useState([]) // one { score, faults, metrics, label } per rep the camera counted
 
   const cameraOn = stage !== 'summary'
@@ -101,6 +103,11 @@ export default function LiveSession({ exercise }) {
       : 'Camera cannot detect you. Step into view.'
 
     if (analysis?.event) handleRep(analysis.event, now)
+    if (analysis?.hold) {
+      const tens = Math.floor(analysis.hold.heldMs / 10000)
+      if (tens > Math.floor(hold.heldMs / 10000)) say(`${tens * 10} seconds`)
+      if (now - lastUi.current >= UI_INTERVAL_MS) setHold(analysis.hold)
+    }
     const bodyInView = result && !findMissingRegions(result.landmarks, {
       regions: exercise.regions.filter((r) => r !== 'arms' && r !== 'head'), view,
     }).length
@@ -146,7 +153,7 @@ export default function LiveSession({ exercise }) {
   function handleRep({ type, faults: found, score, metrics }, now) {
     const advice = found.length ? faults[found[0]].text : null
     if (type === 'partial') {
-      const text = 'Go lower for the rep to count.'
+      const text = texts.partial
       verdict.current = { tone: 'bad', text, until: now + REP_MESSAGE_MS }
       if (settings.voice) voice.announce(null, text, now)
       return
@@ -161,14 +168,15 @@ export default function LiveSession({ exercise }) {
   function describeActivity({ missing, analysis, position, now }) {
     if (missing) return { tone: 'warn', text: missing, spoken: true }
     if (!analysis) return { tone: 'info', text: 'Tracking your body' }
-    if (analysis.status !== 'tracking') return { tone: 'info', text: 'Stand tall and still for a moment.', spoken: true }
+    if (analysis.status !== 'tracking') return { tone: 'info', text: texts.start, spoken: true }
     if (analysis.faults.length) return { tone: 'bad', text: faults[analysis.faults[0]].text, spoken: true }
+    if (isHold) return { tone: 'good', text: texts.ready }
     if (analysis.phase !== 'rest') {
-      return analysis.depth >= analyzer.current.goodDepth ? { tone: 'good', text: 'Good depth' } : { tone: 'info', text: 'Keep going' }
+      return analysis.depth >= analyzer.current.goodDepth ? { tone: 'good', text: texts.good } : { tone: 'info', text: 'Keep going' }
     }
     if (position.checks.find((c) => c.id === 'angle').ok === false) return { tone: 'warn', text: position.message, spoken: true }
     if (verdict.current && now < verdict.current.until) return verdict.current
-    return { tone: 'info', text: 'Ready for your next squat' }
+    return { tone: 'info', text: texts.ready }
   }
 
   useEffect(() => stopSpeaking, [])
@@ -226,7 +234,8 @@ export default function LiveSession({ exercise }) {
       startedAt,
       durationMs: Math.round(elapsed),
       sets,
-      repSource: analyzed ? 'auto' : 'manual',
+      repSource: 'auto',
+      ...(isHold && { holdMs: Math.round(hold.heldMs) }),
       formScore,
       loadKg,
       kcal,
@@ -236,14 +245,17 @@ export default function LiveSession({ exercise }) {
     else setSaveFailed(true)
   }
 
-  const formScore = averageScore(results)
+  const formScore = isHold ? (hold.heldMs >= 1000 ? (100 * hold.goodMs) / hold.heldMs : null) : averageScore(results)
 
   const wrongReps = results.filter(isWrong).length
   const kcal = estimateKcal(exercise, elapsed, person.weightKg)
 
   if (stage === 'summary') {
     const problems = Object.keys(faults)
-      .map((id) => ({ ...faults[id], count: results.filter((r) => isWrong(r) && r.faults.includes(id)).length }))
+      .map((id) => ({
+        ...faults[id],
+        count: isHold ? Math.round((hold.faultMs[id] ?? 0) / 1000) : results.filter((r) => isWrong(r) && r.faults.includes(id)).length,
+      }))
       .filter((f) => f.count > 0)
       .sort((a, b) => b.count - a.count)
     const totalReps = sets.reduce((sum, s) => sum + s.reps, 0)
@@ -252,12 +264,13 @@ export default function LiveSession({ exercise }) {
         <h1 className="display text-3xl sm:text-4xl">{exercise.name} finished</h1>
         <dl className="mt-8 divide-y divide-line border-y border-line">
           <SummaryRow label="Time" value={formatDuration(elapsed)} />
-          {exercise.type === 'reps' && <SummaryRow label={analyzed ? 'Reps' : 'Reps, counted by hand'} value={totalReps} />}
+          {isHold ? <SummaryRow label="Time held" value={formatDuration(hold.heldMs)} /> : <SummaryRow label="Reps" value={totalReps} />}
+          {isHold && <SummaryRow label="Held in good form" value={formatDuration(hold.goodMs)} />}
           {results.length > 0 && <SummaryRow label="Right and wrong" value={`${results.length - wrongReps} right, ${wrongReps} wrong`} />}
           {loadKg && <SummaryRow label="Weight" value={`${loadKg} kg`} />}
           {kcal !== null && <SummaryRow label="Calories, rough estimate" value={`${kcal < 1 ? 'Under 1' : Math.round(kcal)} kcal`} />}
           {sets.length > 0 && <SummaryRow label="Reps in each set" value={sets.map((s) => s.reps).join(', ')} />}
-          <SummaryRow label="Form accuracy" value={formScore !== null ? `${Math.round(formScore)}%` : analyzed ? 'No reps to score' : 'Not measured yet'} />
+          <SummaryRow label="Form accuracy" value={formScore !== null ? `${Math.round(formScore)}%` : isHold ? 'No hold to score' : 'No reps to score'} />
         </dl>
         {problems.length > 0 && (
           <section className="mt-6">
@@ -266,7 +279,7 @@ export default function LiveSession({ exercise }) {
               {problems.map((f) => (
                 <li key={f.summary} className="flex justify-between gap-4">
                   <span>{f.summary}</span>
-                  <span className="text-mute">{f.count} of {plural(results.length, 'rep')}</span>
+                  <span className="text-mute">{isHold ? `${f.count} sec` : `${f.count} of ${plural(results.length, 'rep')}`}</span>
                 </li>
               ))}
             </ul>
@@ -280,7 +293,7 @@ export default function LiveSession({ exercise }) {
         )}
         {formScore !== null && (
           <p className="mt-5 text-sm text-mute">
-            An estimate from body tracking. It can't see whether your back is rounded, and it doesn't replace a coach.
+            An estimate from body tracking. {exercise.mode === 'martial' && 'It describes your alignment only, not how well a technique works. '}It can't see whether your back is rounded, and it doesn't replace a coach.
           </p>
         )}
         {saveFailed && (
@@ -319,10 +332,10 @@ export default function LiveSession({ exercise }) {
               message={live.hand ? 'Keep your hand up to pause' : tracking ? live.message?.text ?? 'Tracking your body' : 'Body tracking is not running.'}
             />
           )}
-          {stage === 'active' && analyzed && tracking && <DepthGauge depth={live.depth} />}
+          {stage === 'active' && !isHold && tracking && <DepthGauge depth={live.depth} goodDepth={thresholds.goodDepth} direction={getDirection(exercise.id)} />}
           {stage === 'paused' && <FeedbackPanel tone="info" progress={live.hand} message={live.hand ? 'Keep your hand up' : 'Paused. Raise one hand to continue'} />}
-          {inWorkout && (exercise.type === 'hold' || !analyzed
-            ? <BigReadout value={formatClock(elapsed)} />
+          {inWorkout && (isHold
+            ? <BigReadout value={formatClock(hold.heldMs)} note={hold.heldMs >= 1000 ? `${Math.round(formScore)}% good form` : null} />
             : <BigReadout value={reps} note={results.length ? `${results.length - wrongReps} right, ${wrongReps} wrong` : null} />)}
           {stage === 'countdown' && (
             <div className="absolute inset-0 grid place-items-center bg-black/40">
@@ -423,19 +436,18 @@ export default function LiveSession({ exercise }) {
 
         {inWorkout && (
           <>
-            {exercise.type === 'reps' && (
-              <RepCounter reps={reps} set={sets.length + 1} onChange={setReps} automatic={analyzed} disabled={stage === 'paused'} />
+            {!isHold && (
+              <RepCounter reps={reps} set={sets.length + 1} onChange={setReps} disabled={stage === 'paused'} />
             )}
-            <WorkoutTimer elapsed={elapsed} paused={stage === 'paused'} large={exercise.type === 'hold'} />
-            <p className="text-mute">Raise one hand to finish the set and pause.</p>
+            <WorkoutTimer elapsed={elapsed} paused={stage === 'paused'} />
+            <p className="text-mute">{isHold ? 'Stand up and raise one hand to pause.' : 'Raise one hand to finish the set and pause.'}</p>
             <section>
               <h2 className="text-mute">Form</h2>
-              {!analyzed && <p className="font-semibold">Not analyzed yet</p>}
-              {analyzed && formScore === null && <p className="font-semibold">Scored after your first rep</p>}
-              {analyzed && formScore !== null && (
+              {formScore === null && <p className="font-semibold">{isHold ? 'Scored once you hold the position' : 'Scored after your first rep'}</p>}
+              {formScore !== null && (
                 <p>
                   <span className="numeral text-5xl">{Math.round(formScore)}%</span>
-                  <span className="ml-3 text-mute">last rep {results.at(-1).score}%</span>
+                  {!isHold && <span className="ml-3 text-mute">last rep {results.at(-1).score}%</span>}
                 </p>
               )}
               <ul className="mt-3 list-disc space-y-1 pl-5 text-mute">
@@ -443,7 +455,7 @@ export default function LiveSession({ exercise }) {
               </ul>
             </section>
             <div className="sticky bottom-0 -mb-5 mt-auto grid grid-cols-2 gap-3 bg-black py-4 lg:static lg:mb-0 lg:py-0">
-              {exercise.type === 'reps' && (
+              {!isHold && (
                 <button type="button" className="btn btn-quiet col-span-2" disabled={reps === 0 || stage === 'paused'} onClick={finishSet}>Finish set</button>
               )}
               <button type="button" className="btn btn-quiet" onClick={togglePause}>

@@ -71,7 +71,7 @@ export default function Settings() {
       <Group title="Feedback">
         <Toggle name="voice" label="Voice feedback" disabled={!canSpeak}
           help={canSpeak ? 'Reads advice and rep counts out loud' : 'This browser has no speech support'} />
-        <Toggle name="sound" label="Sounds" help="Beeps for the countdown and for squat depth" />
+        <Toggle name="sound" label="Sounds" help="Beeps for the countdown and when you reach good range" />
         {canSpeak && (
           <div className="py-4">
             <button type="button" className="btn btn-quiet" onClick={() => speak('You are in position.')}>Test voice</button>

@@ -25,12 +25,30 @@ After that the app works offline. Browsers allow the camera only on `localhost` 
 - Camera with device choice and clear errors
 - 33-landmark skeleton and joint angles drawn live
 - Positioning checks per exercise, with spoken advice
-- Bodyweight squat: automatic rep counting, depth gauge, form checks and spoken coaching
+- 13 exercises. Reps are counted and holds are timed automatically, with form checks and spoken coaching
 - Workout flow: calibrate, countdown, timer, sets, save
 - Progress, records, history and form trend from saved workouts
 
-Other exercises have tracking only; reps are counted by hand, and the app says so. Push-up and lunge
-analysis is next.
+### Exercise analysis
+
+Each exercise has its own module in `src/exercises/`: what to measure, its start position, its limits and its
+faults. `src/engine/analyzers.js` holds the parts they share (smoothing, timing, scoring).
+
+| Exercise | Checked besides range and speed |
+| --- | --- |
+| Push-up, plank | Hips sagging or too high |
+| Lunge | Forward lean, step length |
+| Glute bridge | Feet too far away |
+| Jumping jack | Foot width (speed isn't judged) |
+| Bicep curl | Elbows drifting; body swing from the side only |
+| Shoulder press | Uneven arms, tilted shoulders |
+| Lateral raise | Bent elbows, raising too high, uneven arms, tilted shoulders |
+| Romanian deadlift | Too much knee bend, weight away from the legs |
+| Horse stance | Knees, lean, shoulder tilt, height (experimental) |
+| Front kick | Knee lift, leg extension, lean (experimental; speed isn't judged) |
+
+All of these are checked against simulated movement in `src/exercises/movements.test.js`. The limits still need
+tuning with real people.
 
 ### Squat analysis
 
@@ -55,14 +73,14 @@ verdict. Three corrections of the same kind move that limit toward their body, w
 (`src/engine/personalize.js`). This adjusts limits; it doesn't retrain the pose model. Measurements and
 corrections for every rep can be exported from Settings, as a dataset for training a form model later.
 
-To add an exercise: write a module with its own `createAnalyzer`, then list it in
-`src/engine/movementAnalyzer.js`. `src/testing/` holds simulated movement for tests and is never in the app.
+To add an exercise: write a module like `src/exercises/lunge.js`, add it to `catalog.js` and `figures.js`, and
+list it in `src/engine/movementAnalyzer.js`. `src/testing/` holds simulated movement for tests and is never in the app.
 
 ## Layout
 
 ```
 src/engine/      Detection, angles, positioning checks, feedback timing. No React.
-src/exercises/   What each exercise needs from the camera; analyzers will go here.
+src/exercises/   What each exercise needs from the camera, and its movement logic
 src/hooks/       Camera, detection loop, timer, stored data
 src/components/  UI parts
 src/pages/       One file per screen; LiveSession.jsx is the workout

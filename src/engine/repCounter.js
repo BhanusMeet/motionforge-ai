@@ -22,6 +22,7 @@ export function createRepCounter(options) {
   let startedAt = 0
   let peak = 0
   let peakAt = 0
+  let reached = [] // [progress, time] at each new depth
   let low = 0
   let needsRest = false // after an abort, the next rep must start from rest
 
@@ -47,13 +48,16 @@ export function createRepCounter(options) {
           startedAt = now
           peak = progress
           peakAt = now
+          reached = [[progress, now]]
         }
         return { phase, event: null }
       }
 
       if (progress < cfg.restAt) {
         const durationMs = now - startedAt
-        const attempt = { peak, downMs: peakAt - startedAt, durationMs }
+        // Time to nearly full depth. Timing the exact peak would let jitter at the bottom make a fast rep look slow.
+        const [, deepAt] = reached.find(([depth]) => depth >= 0.95 * peak)
+        const attempt = { peak, downMs: deepAt - startedAt, durationMs }
         phase = 'rest'
         if (durationMs < cfg.minRepMs || durationMs > cfg.maxRepMs) return { phase, event: null }
         if (peak >= cfg.countAt) return { phase, event: { type: 'rep', ...attempt } }
@@ -64,6 +68,7 @@ export function createRepCounter(options) {
       if (progress > peak + 0.01) {
         peak = progress
         peakAt = now
+        reached.push([progress, now])
       }
       if (phase === 'up') {
         low = Math.min(low, progress)

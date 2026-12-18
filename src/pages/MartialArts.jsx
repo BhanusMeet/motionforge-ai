@@ -6,7 +6,7 @@ export default function MartialArts() {
   return (
     <>
       <PageHeader title="Martial arts">
-        Two experimental movements, with live body tracking and joint angles. Stance and kick analysis is still to come.
+        Two experimental movements. The stance is timed and checked for alignment, and kicks are counted and checked for shape.
       </PageHeader>
       <ul className="grid gap-3 md:grid-cols-2">
         {EXERCISES.filter((e) => e.mode === 'martial').map((e) => (

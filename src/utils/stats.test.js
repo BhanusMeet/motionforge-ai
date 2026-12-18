@@ -23,8 +23,8 @@ describe('stats', () => {
   })
   it('finds records', () => {
     expect(getPersonalRecords(sessions)).toEqual([
-      { exerciseId: 'squat', bestSet: 15, longestMs: 8 * 60000, heaviestKg: 0 },
-      { exerciseId: 'plank', bestSet: 0, longestMs: 2 * 60000, heaviestKg: 0 },
+      { exerciseId: 'squat', bestSet: 15, longestMs: 8 * 60000, heaviestKg: 0, bestHoldMs: 0 },
+      { exerciseId: 'plank', bestSet: 0, longestMs: 2 * 60000, heaviestKg: 0, bestHoldMs: 0 },
     ])
   })
   it('has no form trend without scores', () => expect(getFormTrend(sessions)).toEqual([]))

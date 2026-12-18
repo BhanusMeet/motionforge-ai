@@ -1,7 +1,7 @@
 import { Minus, Plus } from 'lucide-react'
 
-/** Rep count for the current set. `automatic` when the camera counts; the buttons then correct it. */
-export function RepCounter({ reps, set, onChange, disabled, automatic }) {
+/** Rep count for the current set. The camera counts; the buttons correct it. */
+export function RepCounter({ reps, set, onChange, disabled }) {
   return (
     <div>
       <div className="flex items-baseline justify-between">
@@ -19,11 +19,7 @@ export function RepCounter({ reps, set, onChange, disabled, automatic }) {
           </button>
         </div>
       </div>
-      <p className="mt-2 text-sm text-mute">
-        {automatic
-          ? 'Counted by the camera. Use the buttons to correct it.'
-          : "Count by hand for now. Automatic counting isn't built for this exercise yet."}
-      </p>
+      <p className="mt-2 text-sm text-mute">Counted by the camera. Use the buttons to correct it.</p>
     </div>
   )
 }

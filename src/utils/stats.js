@@ -32,10 +32,11 @@ export function getWeeklyActivity(sessions, now = Date.now()) {
 export function getPersonalRecords(sessions) {
   const records = new Map()
   for (const s of [...sessions].sort((a, b) => b.startedAt - a.startedAt)) {
-    const r = records.get(s.exerciseId) ?? { exerciseId: s.exerciseId, bestSet: 0, longestMs: 0, heaviestKg: 0 }
+    const r = records.get(s.exerciseId) ?? { exerciseId: s.exerciseId, bestSet: 0, longestMs: 0, heaviestKg: 0, bestHoldMs: 0 }
     r.bestSet = Math.max(r.bestSet, ...s.sets.map((set) => set.reps))
     r.longestMs = Math.max(r.longestMs, s.durationMs)
     r.heaviestKg = Math.max(r.heaviestKg, s.loadKg ?? 0)
+    r.bestHoldMs = Math.max(r.bestHoldMs, s.holdMs ?? 0)
     records.set(s.exerciseId, r)
   }
   return [...records.values()]
