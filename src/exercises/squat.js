@@ -318,7 +318,7 @@ export function createAnalyzer({ view, thresholds } = {}) {
       resetRep()
       if (event.type === 'partial') return { status: 'tracking', phase, depth, faults: [], event: { type: 'partial', faults: ['depth'] } }
       const score = Math.max(0, 100 - faults.reduce((sum, id) => sum + SQUAT_FAULTS[id].penalty, 0))
-      return { status: 'tracking', phase, depth, faults: [], event: { type: 'rep', faults, score, metrics: measured } }
+      return { status: 'tracking', phase, depth, faults: [], event: { type: 'rep', durationMs: event.durationMs, faults, score, metrics: measured } }
     },
   }
 }

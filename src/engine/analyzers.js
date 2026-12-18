@@ -188,7 +188,7 @@ export function createRepAnalyzer(spec, { view, thresholds } = {}) {
       resetRep()
       if (event.type === 'partial') return { status: 'tracking', phase, depth, faults: [], event: { type: 'partial', faults: ['depth'] } }
       const score = Math.max(0, 100 - wrong.reduce((sum, id) => sum + faults[id].penalty, 0))
-      return { status: 'tracking', phase, depth, faults: [], event: { type: 'rep', faults: wrong, score, metrics: measured } }
+      return { status: 'tracking', phase, depth, faults: [], event: { type: 'rep', durationMs: event.durationMs, faults: wrong, score, metrics: measured } }
     },
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatClock, formatDuration } from './format.js'
-import { averageScore, estimateKcal, getFormTrend, getPersonalRecords, getTotals, getWeeklyActivity } from './stats.js'
+import { averageScore, estimateKcal, getFormTrend, getPersonalRecords, getTotals, getWeeklyActivity, getFeedbackHistory, getPerformance } from './stats.js'
 
 const now = new Date(2026, 5, 17, 15).getTime()
 const session = (daysAgo, exerciseId, reps, minutes) => ({
@@ -8,6 +8,21 @@ const session = (daysAgo, exerciseId, reps, minutes) => ({
   startedAt: new Date(2026, 5, 17 - daysAgo, 9).getTime(), durationMs: minutes * 60000, formScore: null,
 })
 const sessions = [session(0, 'squat', [10, 12], 5), session(2, 'squat', [15], 8), session(9, 'plank', [], 2)]
+
+describe('performance and feedback', () => {
+  const squat = (startedAt, formScore, faults) => ({ exerciseId: 'squat', startedAt, durationMs: 1, sets: [{ reps: 2 }], formScore, repLog: faults.map((f) => ({ faults: f, label: null })) })
+  it('compares the latest form with earlier workouts', () => {
+    expect(getPerformance([squat(1, 60, []), squat(3, 90, []), squat(2, 80, [])])).toMatchObject([{ exerciseId: 'squat', workouts: 3, reps: 6, lastForm: 90, change: 20 }])
+    expect(getPerformance([squat(1, 60, [])])[0].change).toBe(null)
+  })
+  it('counts form errors and respects corrections', () => {
+    const corrected = squat(5, 80, [['lean']])
+    corrected.repLog[0].label = 'right'
+    expect(getFeedbackHistory([squat(1, 60, [['lean'], ['lean', 'depth'], []]), corrected])).toEqual([
+      { exerciseId: 'squat', fault: 'lean', count: 2, lastAt: 1 }, { exerciseId: 'squat', fault: 'depth', count: 1, lastAt: 1 }])
+    expect(getFeedbackHistory([])).toEqual([])
+  })
+})
 
 describe('stats', () => {
   it('is empty for no sessions', () => {

@@ -1,16 +1,18 @@
-import { useMemo, useSyncExternalStore } from 'react'
-import { activePerson, belongsTo, getSettings, peopleStore, sessionStore, subscribeSettings } from '../utils/storage.js'
+import { useSyncExternalStore } from 'react'
+import { account } from '../data/account.js'
+import { training } from '../data/models.js'
+import { personal } from '../data/personal.js'
+import { sharing } from '../data/samples.js'
+import { workouts } from '../data/workouts.js'
+import { settings } from '../utils/storage.js'
 
-export const useSettings = () => useSyncExternalStore(subscribeSettings, getSettings)
+const useValue = (value) => useSyncExternalStore(value.subscribe, value.get)
 
-export function usePeople() {
-  const people = useSyncExternalStore(peopleStore.subscribe, peopleStore.get)
-  return { list: people.list, person: activePerson(people) }
-}
-
-/** Workouts of the person who is training now. */
-export function useSessions() {
-  const all = useSyncExternalStore(sessionStore.subscribe, sessionStore.get)
-  const { person } = usePeople()
-  return useMemo(() => all.filter((s) => belongsTo(s, person.id)), [all, person.id])
-}
+export const useSettings = () => useValue(settings)
+export const useAccount = () => useValue(account)
+/** { status, list, pending } */
+export const useWorkouts = () => useValue(workouts)
+export const useSessions = () => useWorkouts().list
+export const useTraining = () => useValue(training)
+export const usePersonal = () => useValue(personal)
+export const useSharing = () => useValue(sharing)

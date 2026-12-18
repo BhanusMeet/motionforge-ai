@@ -1,10 +1,17 @@
-import { useState } from 'react'
-import { PersonSettings } from '../components/ui/PersonSettings.jsx'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router'
+import { ErrorText } from '../components/ui/Form.jsx'
+import { useAction } from '../hooks/useAction.js'
 import { PageHeader } from '../components/ui/PageHeader.jsx'
+import { ResearchConsent } from '../components/ui/ResearchConsent.jsx'
+import { deleteAccount } from '../data/account.js'
+import { forgetPersonal } from '../data/personal.js'
+import { deleteAllWorkouts } from '../data/workouts.js'
 import { speak, speechSupported } from '../engine/speech.js'
-import { usePeople, useSessions, useSettings } from '../hooks/useStore.js'
+import { useAccount, useSessions, useSettings } from '../hooks/useStore.js'
+import { messageOf } from '../lib/supabase.js'
 import { plural } from '../utils/format.js'
-import { deleteWorkoutsOf, updateSettings } from '../utils/storage.js'
+import { updateSettings } from '../utils/storage.js'
 
 function Row({ label, help, children }) {
   return (
@@ -43,13 +50,17 @@ function Group({ title, children }) {
 export default function Settings() {
   const settings = useSettings()
   const sessions = useSessions()
-  const { person } = usePeople()
+  const { profile } = useAccount()
+  const { hash } = useLocation()
   const [notice, setNotice] = useState('')
   const canSpeak = speechSupported()
 
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
+  }, [hash])
+
   function exportData() {
-    const { weightKg, heightCm, level } = person // the name stays out of the file
-    const data = { person: { weightKg, heightCm, level }, workouts: sessions }
+    const data = { profile, workouts: sessions }
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
@@ -57,16 +68,24 @@ export default function Settings() {
     link.click()
     URL.revokeObjectURL(url)
   }
-  function clearData() {
-    if (!window.confirm(`Delete ${plural(sessions.length, 'saved workout')} of ${person.name}, and what the app learned from them? This cannot be undone.`)) return
-    setNotice(deleteWorkoutsOf(person.id) ? 'All workouts deleted.' : 'The browser refused the change. Try again.')
-  }
+  const [clearData, clearing] = useAction(async () => {
+    if (!window.confirm(`Delete ${plural(sessions.length, 'saved workout')}, and what the app learned from them? This cannot be undone.`)) return
+    await deleteAllWorkouts()
+    await forgetPersonal()
+    setNotice('All workouts deleted.')
+  }, messageOf)
+  const [removeAccount, removing] = useAction(async () => {
+    if (!window.confirm('Delete your account, profile, workouts and shared movement data? This cannot be undone.')) return
+    await deleteAccount()
+  }, messageOf)
 
   return (
     <div className="max-w-2xl">
       <PageHeader title="Settings" />
 
-      <Group title="Who is training"><PersonSettings key={person.id} /></Group>
+      <p className="-mt-4 mb-10 text-mute">
+        Your name, measurements and experience are in your <Link to="/profile" className="font-medium text-lime underline underline-offset-4">profile</Link>.
+      </p>
 
       <Group title="Feedback">
         <Toggle name="voice" label="Voice feedback" disabled={!canSpeak}
@@ -96,16 +115,20 @@ export default function Settings() {
         <p className="py-4 text-mute">To switch cameras, open any exercise. The choice is remembered.</p>
       </Group>
 
+      <ResearchConsent />
+
       <Group title="Your data">
         <p className="py-4 text-mute">
-          Camera video is processed on this device and is never recorded or uploaded. Workouts are stored only in this
-          browser, so clearing site data removes them. The export includes body measurements for every rep and your
-          corrections, without your name.
+          Camera video is processed on this device and is never recorded or uploaded. During a workout the app keeps
+          the positions of your body points. When you save, it learns from them how you move and deletes them. What it
+          learned, your profile and your workouts are stored in your account, where only you can open them.
         </p>
         <div className="flex flex-wrap gap-3 py-4">
-          <button type="button" className="btn btn-quiet" disabled={!sessions.length} onClick={exportData}>Export workouts</button>
-          <button type="button" className="btn btn-quiet" disabled={!sessions.length} onClick={clearData}>Delete {person.name}'s workouts</button>
+          <button type="button" className="btn btn-quiet" disabled={!sessions.length} onClick={exportData}>Export my data</button>
+          <button type="button" className="btn btn-quiet" disabled={!sessions.length || clearing.busy} onClick={clearData}>Delete all workouts</button>
+          <button type="button" className="btn btn-quiet text-bad" disabled={removing.busy} onClick={removeAccount}>Delete my account</button>
         </div>
+        <ErrorText>{clearing.error ?? removing.error}</ErrorText>
         <p role="status" className="border-0 text-mute">{notice}</p>
       </Group>
     </div>

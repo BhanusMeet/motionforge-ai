@@ -1,5 +1,6 @@
-import { ChartNoAxesColumn, Dumbbell, House, Settings, Swords } from 'lucide-react'
+import { ChartNoAxesColumn, CircleUserRound, ClipboardCheck, Dumbbell, House, Settings, Swords } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
+import { useAccount } from '../../hooks/useStore.js'
 import { Logo } from './Logo.jsx'
 
 const NAV = [
@@ -10,11 +11,31 @@ const NAV = [
   { to: '/settings', label: 'Settings', short: 'Settings', Icon: Settings },
 ]
 
+const sideLink = ({ isActive }) =>
+  `flex min-h-11 min-w-11 items-center justify-center gap-3 rounded-lg font-medium transition-colors lg:justify-start lg:px-3 lg:py-2.5 ${isActive ? 'text-lime lg:bg-panel' : 'text-mute hover:text-white'}`
+
+/** Profile, and review for admins: top right on a phone, bottom of the sidebar on a desktop. */
+function AccountLinks() {
+  const { profile, isAdmin } = useAccount()
+  return (
+    <div className="flex gap-1 lg:mt-auto lg:flex-col lg:pb-6">
+      {isAdmin && (
+        <NavLink to="/admin" aria-label="Review samples" className={sideLink}>
+          <ClipboardCheck aria-hidden="true" className="size-5 shrink-0" /><span className="hidden lg:inline">Review samples</span>
+        </NavLink>
+      )}
+      <NavLink to="/profile" aria-label={`Profile, ${profile.name}`} className={sideLink}>
+        <CircleUserRound aria-hidden="true" className="size-5 shrink-0" /><span className="hidden truncate lg:inline">{profile.name}</span>
+      </NavLink>
+    </div>
+  )
+}
+
 export function AppLayout() {
   return (
     <div className="lg:flex">
       <a href="#content" className="btn btn-primary fixed left-4 top-4 z-20 -translate-y-24 focus:translate-y-0">Skip to content</a>
-      <div className="border-line px-5 pt-5 lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:shrink-0 lg:border-r lg:px-4">
+      <div className="flex items-center justify-between border-line px-5 pt-4 lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:items-stretch lg:justify-start lg:border-r lg:px-4 lg:pt-5">
         <div className="lg:px-3"><Logo /></div>
         <nav
           aria-label="Main"
@@ -35,6 +56,7 @@ export function AppLayout() {
             </NavLink>
           ))}
         </nav>
+        <AccountLinks />
       </div>
       <main id="content" className="mx-auto w-full min-w-0 max-w-6xl px-5 pb-28 pt-8 lg:px-10 lg:pb-16 lg:pt-12">
         <Outlet />

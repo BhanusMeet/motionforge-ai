@@ -2,24 +2,36 @@ import { Trash2 } from 'lucide-react'
 import { Link } from 'react-router'
 import { FormTrendChart, WeeklyChart } from '../components/Charts/Charts.jsx'
 import { PageHeader } from '../components/ui/PageHeader.jsx'
+import { ShareStatus } from '../components/ui/ShareStatus.jsx'
+import { SyncStatus } from '../components/ui/SyncStatus.jsx'
+import { deleteWorkout } from '../data/workouts.js'
 import { getExercise } from '../exercises/catalog.js'
-import { useSessions } from '../hooks/useStore.js'
+import { useWorkouts } from '../hooks/useStore.js'
 import { formatDate, formatDuration } from '../utils/format.js'
 import { getFormTrend, getPersonalRecords, getTotals, getWeeklyActivity, sessionReps } from '../utils/stats.js'
-import { deleteSession } from '../utils/storage.js'
+import { messageOf } from '../lib/supabase.js'
 
 const nameOf = (id) => getExercise(id)?.name ?? id
 
 export default function Progress() {
-  const sessions = useSessions()
+  const { status, list: sessions } = useWorkouts()
+  async function remove(id) {
+    if (!window.confirm('Delete this workout? This cannot be undone.')) return
+    try {
+      await deleteWorkout(id)
+    } catch (error) {
+      window.alert(messageOf(error))
+    }
+  }
 
   if (sessions.length === 0) {
     return (
       <>
         <PageHeader title="Progress">
-          Your totals, records and history build up here from the workouts you save. There are none yet.
+          {status === 'ready' ? 'Your totals, records and history build up here from the workouts you save. There are none yet.' : status === 'error' ? null : 'Getting your workouts'}
         </PageHeader>
-        <Link to="/gym" className="btn btn-primary">Choose an exercise</Link>
+        <SyncStatus />
+        <Link to="/gym" className="btn btn-primary mt-6">Choose an exercise</Link>
       </>
     )
   }
@@ -35,6 +47,8 @@ export default function Progress() {
   return (
     <>
       <PageHeader title="Progress" />
+      <SyncStatus />
+      <ShareStatus />
       <dl className="grid grid-cols-3 gap-4 border-y border-line py-6">
         {stats.map(([label, value]) => (
           <div key={label} className="flex flex-col-reverse justify-end">
@@ -93,7 +107,7 @@ export default function Progress() {
                 <button
                   type="button" className="cursor-pointer rounded-md p-2.5 text-mute hover:bg-raised hover:text-white"
                   aria-label={`Delete ${nameOf(s.exerciseId)} from ${formatDate(s.startedAt)}`}
-                  onClick={() => window.confirm('Delete this workout? This cannot be undone.') && deleteSession(s.id)}
+                  onClick={() => remove(s.id)}
                 >
                   <Trash2 aria-hidden="true" className="size-4" />
                 </button>

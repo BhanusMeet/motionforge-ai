@@ -19,7 +19,7 @@ export function learnThresholds(reps, base, learnable) {
   const learned = {}
   for (const [fault, { threshold, metric, bound }] of Object.entries(learnable)) {
     const values = reps
-      .filter((r) => r.label === 'right' && r.faults.includes(fault) && Number.isFinite(r.metrics?.[metric]))
+      .filter((r) => r.label === 'right' && (r.ruleFaults ?? r.faults).includes(fault) && Number.isFinite(r.metrics?.[metric]))
       .map((r) => r.metrics[metric])
     if (values.length < MIN_CORRECTIONS) continue
     const start = base[threshold]

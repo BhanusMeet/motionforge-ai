@@ -42,6 +42,40 @@ export function getPersonalRecords(sessions) {
   return [...records.values()]
 }
 
+/** How each exercise is going, most recently trained first. */
+export function getPerformance(sessions) {
+  const byExercise = new Map()
+  for (const s of [...sessions].sort((a, b) => b.startedAt - a.startedAt)) byExercise.set(s.exerciseId, [...(byExercise.get(s.exerciseId) ?? []), s])
+  return [...byExercise].map(([exerciseId, list]) => {
+    const scores = list.map((s) => s.formScore).filter(Number.isFinite)
+    return {
+      exerciseId,
+      workouts: list.length,
+      reps: list.reduce((sum, s) => sum + sessionReps(s), 0),
+      heldMs: list.reduce((sum, s) => sum + (s.holdMs ?? 0), 0),
+      lastForm: scores[0] ?? null,
+      // Against the average of earlier workouts; null until there are any.
+      change: scores.length > 1 ? scores[0] - scores.slice(1).reduce((a, b) => a + b, 0) / (scores.length - 1) : null,
+    }
+  })
+}
+
+/** Form errors the app has pointed out, most recent first: [{ exerciseId, fault, count, lastAt }]. */
+export function getFeedbackHistory(sessions) {
+  const found = new Map()
+  for (const s of sessions) {
+    for (const rep of s.repLog ?? []) {
+      if (!isWrong(rep)) continue
+      for (const fault of rep.faults) {
+        const key = `${s.exerciseId} ${fault}`
+        const f = found.get(key) ?? { exerciseId: s.exerciseId, fault, count: 0, lastAt: 0 }
+        found.set(key, { ...f, count: f.count + 1, lastAt: Math.max(f.lastAt, s.startedAt) })
+      }
+    }
+  }
+  return [...found.values()].sort((a, b) => b.lastAt - a.lastAt || b.count - a.count)
+}
+
 /** Scored sessions, oldest first. Only exercises with form analysis have scores. */
 export const getFormTrend = (sessions) =>
   sessions

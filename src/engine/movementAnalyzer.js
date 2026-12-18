@@ -50,7 +50,9 @@ const ANALYZERS = {
   'front-kick': fromSpec(frontKick),
 }
 
-export const getFaults = (exerciseId) => ANALYZERS[exerciseId].faults
+/** Not from a rule: this person's own model found the rep wrong. See training/personalModel.js. */
+export const PERSONAL_FAULT = { personal: { penalty: 20, text: 'That looked like the reps you marked wrong.', summary: 'Like the reps you marked wrong', joints: [] } }
+export const getFaults = (exerciseId) => ({ ...ANALYZERS[exerciseId].faults, ...PERSONAL_FAULT })
 /** What to say at each moment: start, ready, good, partial. */
 export const getTexts = (exerciseId) => ANALYZERS[exerciseId].texts
 /** 'up' when the work is lifting, 'down' when it is lowering. */

@@ -15,14 +15,22 @@ import { createHandRaise } from '../engine/handRaise.js'
 import { createAnalyzer, getDirection, getFaults, getTexts, getThresholds } from '../engine/movementAnalyzer.js'
 import { checkPosition, createSteadyFlag, describeMissing, findMissingRegions } from '../engine/positionCheck.js'
 import { beep, speak, stopSpeaking } from '../engine/speech.js'
+import { createRecorder } from '../data/sampleFormat.js'
+import { loadModels } from '../data/models.js'
+import { learnFrom } from '../data/personal.js'
+import { shareSamples } from '../data/samples.js'
+import { addWorkout } from '../data/workouts.js'
+import { extractFeatures } from '../training/features.js'
+import { decide, predict } from '../training/formModel.js'
+import { decidePersonal } from '../training/personalModel.js'
 import { useCamera } from '../hooks/useCamera.js'
 import { usePoseDetection } from '../hooks/usePoseDetection.js'
-import { usePeople, useSessions, useSettings } from '../hooks/useStore.js'
+import { useAccount, usePersonal, useSessions, useSettings } from '../hooks/useStore.js'
 import { useWakeLock } from '../hooks/useWakeLock.js'
 import { useWorkoutTimer } from '../hooks/useWorkoutTimer.js'
 import { formatClock, formatDuration, plural } from '../utils/format.js'
 import { averageScore, estimateKcal, isWrong } from '../utils/stats.js'
-import { addSession, newId, selectPerson, updateSettings } from '../utils/storage.js'
+import { newId, updateSettings } from '../utils/storage.js'
 
 const UI_INTERVAL_MS = 120 // how often detection results reach React
 const REP_MESSAGE_MS = 2500 // how long the verdict on a rep stays on screen
@@ -41,8 +49,9 @@ const VIEW_HELP = {
 export default function LiveSession({ exercise }) {
   const settings = useSettings()
   const navigate = useNavigate()
-  const { list: people, person } = usePeople()
+  const { profile, consent } = useAccount()
   const history = useSessions()
+  const ownModels = usePersonal()
   const isHold = exercise.type === 'hold'
   const faults = getFaults(exercise.id)
   const texts = getTexts(exercise.id)
@@ -70,6 +79,10 @@ export default function LiveSession({ exercise }) {
   const [voice] = useState(() => createFeedbackEngine({ speak, queue: speakNext }))
   const lastUi = useRef(0)
   const analyzer = useRef(null)
+  const [recorder] = useState(() => createRecorder())
+  const samples = useRef([]) // the recording: body points of each rep. Only in memory, and gone after this screen
+  const models = useRef({}) // form models in use for this exercise, by camera angle
+  const [share, setShare] = useState(true)
   const verdict = useRef(null) // { tone, text, until }
   const reachedDepth = useRef(false)
   const [hold, setHold] = useState({ heldMs: 0, goodMs: 0, faultMs: {} }) // timed holds only
@@ -102,10 +115,21 @@ export default function LiveSession({ exercise }) {
       ? describeMissing(findMissingRegions(result.landmarks, { regions: analyzer.current?.regions ?? exercise.regions, view }))
       : 'Camera cannot detect you. Step into view.'
 
-    if (analysis?.event) handleRep(analysis.event, now)
+    if (stage === 'active') recorder.add(result?.landmarks, now)
+    if (analysis?.event) {
+      let { event } = analysis
+      if (event.type === 'rep') {
+        const sample = keepSample(event.durationMs, { faults: event.faults, score: event.score, metrics: event.metrics }, now, aspect)
+        if (sample) event = askModels(event, sample)
+      }
+      handleRep(event, now)
+    }
     if (analysis?.hold) {
       const tens = Math.floor(analysis.hold.heldMs / 10000)
-      if (tens > Math.floor(hold.heldMs / 10000)) say(`${tens * 10} seconds`)
+      if (tens > Math.floor(hold.heldMs / 10000)) {
+        say(`${tens * 10} seconds`)
+        keepSample(8000, { faults: analysis.faults }, now, aspect)
+      }
       if (now - lastUi.current >= UI_INTERVAL_MS) setHold(analysis.hold)
     }
     const bodyInView = result && !findMissingRegions(result.landmarks, {
@@ -132,6 +156,22 @@ export default function LiveSession({ exercise }) {
     }
   }
 
+  /** Records one rep. Its verdict stays the fixed rules' own, so the shared model never learns from itself. */
+  function keepSample(durationMs, verdict, now, aspect) {
+    const frames = recorder.cut(durationMs, now)
+    const sample = frames && { frames, verdict, aspect, capturedAt: Date.now(), x: isHold ? null : extractFeatures({ frames, aspect, view }) }
+    samples.current.push(sample) // reps without usable frames keep their place, so samples and results stay in step
+    return sample
+  }
+
+  /** Lets the shared model, then this person's own model, correct the rules' verdict where they are sure. */
+  function askModels(event, sample) {
+    sample.shared = decide(event.faults, predict(models.current[view], sample.x)).filter((id) => faults[id])
+    const found = decidePersonal(sample.shared, ownModels[`${exercise.id} ${view}`], sample.x)
+    if (found.join() === event.faults.join()) return event
+    return { ...event, faults: found, ruleFaults: event.faults, score: Math.max(0, 100 - found.reduce((sum, id) => sum + faults[id].penalty, 0)) }
+  }
+
   function handleHand() {
     if (stage === 'calibrate') {
       begin()
@@ -150,7 +190,7 @@ export default function LiveSession({ exercise }) {
     else if (settings.sound) beep()
   }
 
-  function handleRep({ type, faults: found, score, metrics }, now) {
+  function handleRep({ type, faults: found, ruleFaults, score, metrics }, now) {
     const advice = found.length ? faults[found[0]].text : null
     if (type === 'partial') {
       const text = texts.partial
@@ -159,7 +199,7 @@ export default function LiveSession({ exercise }) {
       return
     }
     setReps(reps + 1)
-    setResults([...results, { score, faults: found, metrics, label: null }])
+    setResults([...results, { score, faults: found, ...(ruleFaults && { ruleFaults }), metrics, label: null }])
     verdict.current = { tone: advice ? 'bad' : 'good', text: advice ? `Wrong. ${advice}` : 'Right. Good form!', until: now + REP_MESSAGE_MS }
     if (settings.voice) voice.announce(advice ? `${reps + 1}, wrong` : String(reps + 1), advice ?? 'Good form!', now)
   }
@@ -180,12 +220,15 @@ export default function LiveSession({ exercise }) {
   }
 
   useEffect(() => stopSpeaking, [])
+  useEffect(() => {
+    if (!isHold) loadModels(exercise.id).then((loaded) => { models.current = loaded })
+  }, [exercise.id, isHold])
 
   // Limits for this person: their level, plus what earlier corrections taught.
   const thresholds = useMemo(() => getThresholds(exercise.id, {
-    level: person.level,
+    level: profile.level,
     reps: history.filter((s) => s.exerciseId === exercise.id).flatMap((s) => s.repLog ?? []),
-  })?.values, [exercise.id, person.level, history])
+  })?.values, [exercise.id, profile.level, history])
 
   useEffect(() => {
     if (stage !== 'countdown') return
@@ -212,6 +255,7 @@ export default function LiveSession({ exercise }) {
   }
   function togglePause() {
     analyzer.current?.interrupt()
+    recorder.clear()
     if (stage === 'active') pauseTimer()
     else startTimer()
     setStage(stage === 'active' ? 'paused' : 'active')
@@ -227,10 +271,10 @@ export default function LiveSession({ exercise }) {
     setStage('summary')
   }
   function save() {
-    const saved = addSession({
+    const saved = addWorkout({
       id: newId(),
-      personId: person.id,
       exerciseId: exercise.id,
+      view,
       startedAt,
       durationMs: Math.round(elapsed),
       sets,
@@ -239,16 +283,31 @@ export default function LiveSession({ exercise }) {
       formScore,
       loadKg,
       kcal,
-      repLog: results,
+      repLog: isHold ? holdLog() : results,
     })
-    if (saved) navigate('/progress')
-    else setSaveFailed(true)
+    if (!saved) {
+      setSaveFailed(true)
+      return
+    }
+    const shared = shareable()
+    if (consent && share && shared.length) shareSamples(consent, { exerciseId: exercise.id, view }, shared)
+    // Learn how this person moves, then let the recording go.
+    const learned = isHold ? 0 : learnFrom(exercise.id, view, samples.current.flatMap((s, i) => (s ? [{ x: s.x, rules: s.shared, faults: results[i].faults, label: results[i].label }] : [])))
+    samples.current = []
+    recorder.clear()
+    navigate('/progress', { state: { learned } })
   }
+
+  const shareable = () => samples.current.flatMap((s, i) => (s ? [{ ...s, selfLabel: isHold ? null : results[i]?.label ?? null }] : []))
+  /** A hold is logged as one entry, with the faults that lasted at least a second. */
+  const holdLog = () => (formScore === null ? [] : [{
+    score: formScore, faults: Object.keys(hold.faultMs).filter((id) => hold.faultMs[id] >= 1000), metrics: {}, label: null,
+  }])
 
   const formScore = isHold ? (hold.heldMs >= 1000 ? (100 * hold.goodMs) / hold.heldMs : null) : averageScore(results)
 
   const wrongReps = results.filter(isWrong).length
-  const kcal = estimateKcal(exercise, elapsed, person.weightKg)
+  const kcal = estimateKcal(exercise, elapsed, profile.weightKg)
 
   if (stage === 'summary') {
     const problems = Object.keys(faults)
@@ -295,6 +354,12 @@ export default function LiveSession({ exercise }) {
           <p className="mt-5 text-sm text-mute">
             An estimate from body tracking. {exercise.mode === 'martial' && 'It describes your alignment only, not how well a technique works. '}It can't see whether your back is rounded, and it doesn't replace a coach.
           </p>
+        )}
+        {consent && results.length + hold.heldMs > 0 && (
+          <label className="mt-6 flex cursor-pointer items-start gap-3">
+            <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-lime" checked={share} onChange={(e) => setShare(e.target.checked)} />
+            <span>Share the body points from this workout to improve MotionForge<span className="block text-sm text-mute">No video. Nothing is sent if you discard the workout.</span></span>
+          </label>
         )}
         {saveFailed && (
           <p role="alert" className="mt-5 text-warn">
@@ -392,14 +457,6 @@ export default function LiveSession({ exercise }) {
               <PositionChecklist checks={live.position.checks} />
             </section>
 
-            {people.length > 1 && (
-              <label className="block">
-                <span className="mb-1.5 block text-mute">Who is training</span>
-                <select className="field w-full" value={person.id} disabled={!calibrating} onChange={(e) => selectPerson(e.target.value)}>
-                  {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </label>
-            )}
             {exercise.weighted && (
               <label className="block">
                 <span className="mb-1.5 block text-mute">Weight you are lifting (kg)</span>
