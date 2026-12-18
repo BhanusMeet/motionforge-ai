@@ -1,0 +1,474 @@
+import { ArrowLeft, Pause, Play, Square, Volume2, VolumeX } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { CameraStage } from '../components/Camera/CameraStage.jsx'
+import { PositionChecklist } from '../components/Camera/PositionChecklist.jsx'
+import { DepthGauge } from '../components/FeedbackPanel/DepthGauge.jsx'
+import { FeedbackPanel } from '../components/FeedbackPanel/FeedbackPanel.jsx'
+import { drawPose } from '../components/PoseOverlay/drawPose.js'
+import { BigReadout } from '../components/RepCounter/BigReadout.jsx'
+import { RepCounter } from '../components/RepCounter/RepCounter.jsx'
+import { RepReview } from '../components/RepCounter/RepReview.jsx'
+import { WorkoutTimer } from '../components/WorkoutTimer/WorkoutTimer.jsx'
+import { createFeedbackEngine } from '../engine/feedbackEngine.js'
+import { createHandRaise } from '../engine/handRaise.js'
+import { createAnalyzer, getFaults, getThresholds, hasAnalysis } from '../engine/movementAnalyzer.js'
+import { checkPosition, createSteadyFlag, describeMissing, findMissingRegions } from '../engine/positionCheck.js'
+import { beep, speak, stopSpeaking } from '../engine/speech.js'
+import { useCamera } from '../hooks/useCamera.js'
+import { usePoseDetection } from '../hooks/usePoseDetection.js'
+import { usePeople, useSessions, useSettings } from '../hooks/useStore.js'
+import { useWakeLock } from '../hooks/useWakeLock.js'
+import { useWorkoutTimer } from '../hooks/useWorkoutTimer.js'
+import { formatClock, formatDuration, plural } from '../utils/format.js'
+import { averageScore, estimateKcal, isWrong } from '../utils/stats.js'
+import { addSession, newId, selectPerson, updateSettings } from '../utils/storage.js'
+
+const UI_INTERVAL_MS = 120 // how often detection results reach React
+const REP_MESSAGE_MS = 2500 // how long the verdict on a rep stays on screen
+const speakNext = (text) => speak(text, { interrupt: false })
+
+const VIEW_HELP = {
+  side: 'Stand side-on, so the camera sees your profile.',
+  front: 'Stand facing the camera.',
+}
+
+/**
+ * One workout: calibrate, countdown, active (or paused), summary.
+ * Nothing starts until the person presses Start or raises a hand, so it works with the phone out of reach.
+ * During a workout, a raised hand ends the set and pauses; raising it again resumes.
+ */
+export default function LiveSession({ exercise }) {
+  const settings = useSettings()
+  const navigate = useNavigate()
+  const { list: people, person } = usePeople()
+  const history = useSessions()
+  const analyzed = hasAnalysis(exercise.id)
+  const faults = getFaults(exercise.id)
+  const backTo = exercise.mode === 'gym' ? '/gym' : '/martial-arts'
+
+  const videoRef = useRef(null)
+  const canvasRef = useRef(null)
+  const [stage, setStage] = useState('calibrate')
+  const [view, setView] = useState(exercise.views[0])
+  const [live, setLive] = useState(() => ({
+    ready: false, message: null, depth: 0, hand: 0, position: checkPosition(null, { view: exercise.views[0], regions: exercise.regions }),
+  }))
+  const [count, setCount] = useState(0)
+  const [reps, setReps] = useState(0)
+  const [sets, setSets] = useState([])
+  const [startedAt, setStartedAt] = useState(0)
+  const [saveFailed, setSaveFailed] = useState(false)
+  const { elapsed, start: startTimer, pause: pauseTimer } = useWorkoutTimer()
+
+  const [loadText, setLoadText] = useState(() => String(history.find((s) => s.exerciseId === exercise.id && s.loadKg)?.loadKg ?? ''))
+  const loadKg = exercise.weighted && Number(loadText) > 0 ? Number(loadText) : null
+
+  const [handRaise] = useState(() => createHandRaise())
+  const [steady] = useState(() => createSteadyFlag())
+  const [voice] = useState(() => createFeedbackEngine({ speak, queue: speakNext }))
+  const lastUi = useRef(0)
+  const analyzer = useRef(null)
+  const verdict = useRef(null) // { tone, text, until }
+  const reachedDepth = useRef(false)
+  const [results, setResults] = useState([]) // one { score, faults, metrics, label } per rep the camera counted
+
+  const cameraOn = stage !== 'summary'
+  const camera = useCamera(videoRef, { deviceId: settings.cameraId, enabled: cameraOn })
+  const pose = usePoseDetection(videoRef, {
+    active: cameraOn && camera.status === 'live',
+    variant: settings.model,
+    onResult: handlePose,
+  })
+  useWakeLock(cameraOn && camera.status === 'live')
+
+  function handlePose(result, now) {
+    const video = videoRef.current
+    if (!video) return
+    const aspect = video.videoWidth / video.videoHeight
+    const analysis = stage === 'active' ? analyzer.current?.update(result?.landmarks, now, aspect) : null
+    drawPose(canvasRef.current, video, result, {
+      mirror: settings.mirror, view, joints: settings.showAngles ? (view === 'front' && exercise.frontJoints) || exercise.joints : [],
+      alert: analysis?.faults.flatMap((id) => faults[id].joints),
+    })
+    const position = checkPosition(result?.landmarks, {
+      aspect, view, regions: exercise.regions, positioning: exercise.positioning,
+    })
+    const ready = steady(position.ready, now)
+    // Once moving, body size and placement change on purpose. Only losing sight of the body matters.
+    const missing = result
+      ? describeMissing(findMissingRegions(result.landmarks, { regions: analyzer.current?.regions ?? exercise.regions, view }))
+      : 'Camera cannot detect you. Step into view.'
+
+    if (analysis?.event) handleRep(analysis.event, now)
+    const bodyInView = result && !findMissingRegions(result.landmarks, {
+      regions: exercise.regions.filter((r) => r !== 'arms' && r !== 'head'), view,
+    }).length
+    const hand = handRaise(bodyInView ? result.landmarks : null, now)
+    if (hand.fired) handleHand()
+
+    const message = stage === 'active' ? describeActivity({ missing, analysis, position, now }) : null
+
+    if (settings.sound && analysis) {
+      // A tick at full depth: you can't look at the screen at the bottom of a squat.
+      const deep = analysis.phase !== 'rest' && analysis.depth >= analyzer.current.goodDepth
+      if (deep && !reachedDepth.current) beep({ frequency: 880, duration: 0.08 })
+      reachedDepth.current = analysis.phase !== 'rest' && (deep || reachedDepth.current)
+    }
+    if (settings.voice) {
+      if (stage === 'calibrate') voice.update(position.ready ? 'You are in position. Raise one hand to start.' : position.message, now)
+      else if (stage === 'active') voice.update(message.spoken ? message.text : null, now)
+    }
+    if (now - lastUi.current >= UI_INTERVAL_MS) {
+      lastUi.current = now
+      setLive({ ready, message, position, depth: analysis?.depth ?? 0, hand: stage === 'countdown' ? 0 : hand.progress })
+    }
+  }
+
+  function handleHand() {
+    if (stage === 'calibrate') {
+      begin()
+      say('Starting. Get ready.')
+    } else if (stage === 'active') {
+      if (reps > 0) finishSet()
+      togglePause()
+      say(reps > 0 ? `Set finished. ${plural(reps, 'rep')}. Raise one hand to continue.` : 'Paused. Raise one hand to continue.')
+    } else if (stage === 'paused') {
+      togglePause()
+      say('Go.')
+    }
+  }
+  function say(text) {
+    if (settings.voice) speak(text)
+    else if (settings.sound) beep()
+  }
+
+  function handleRep({ type, faults: found, score, metrics }, now) {
+    const advice = found.length ? faults[found[0]].text : null
+    if (type === 'partial') {
+      const text = 'Go lower for the rep to count.'
+      verdict.current = { tone: 'bad', text, until: now + REP_MESSAGE_MS }
+      if (settings.voice) voice.announce(null, text, now)
+      return
+    }
+    setReps(reps + 1)
+    setResults([...results, { score, faults: found, metrics, label: null }])
+    verdict.current = { tone: advice ? 'bad' : 'good', text: advice ? `Wrong. ${advice}` : 'Right. Good form!', until: now + REP_MESSAGE_MS }
+    if (settings.voice) voice.announce(advice ? `${reps + 1}, wrong` : String(reps + 1), advice ?? 'Good form!', now)
+  }
+
+  /** The one message to show during the workout. `spoken` ones are also read out. */
+  function describeActivity({ missing, analysis, position, now }) {
+    if (missing) return { tone: 'warn', text: missing, spoken: true }
+    if (!analysis) return { tone: 'info', text: 'Tracking your body' }
+    if (analysis.status !== 'tracking') return { tone: 'info', text: 'Stand tall and still for a moment.', spoken: true }
+    if (analysis.faults.length) return { tone: 'bad', text: faults[analysis.faults[0]].text, spoken: true }
+    if (analysis.phase !== 'rest') {
+      return analysis.depth >= analyzer.current.goodDepth ? { tone: 'good', text: 'Good depth' } : { tone: 'info', text: 'Keep going' }
+    }
+    if (position.checks.find((c) => c.id === 'angle').ok === false) return { tone: 'warn', text: position.message, spoken: true }
+    if (verdict.current && now < verdict.current.until) return verdict.current
+    return { tone: 'info', text: 'Ready for your next squat' }
+  }
+
+  useEffect(() => stopSpeaking, [])
+
+  // Limits for this person: their level, plus what earlier corrections taught.
+  const thresholds = useMemo(() => getThresholds(exercise.id, {
+    level: person.level,
+    reps: history.filter((s) => s.exerciseId === exercise.id).flatMap((s) => s.repLog ?? []),
+  })?.values, [exercise.id, person.level, history])
+
+  useEffect(() => {
+    if (stage !== 'countdown') return
+    const id = setTimeout(() => {
+      if (count > 1) {
+        if (settings.sound) beep()
+        setCount(count - 1)
+        return
+      }
+      if (settings.sound) beep({ frequency: 990, duration: 0.35 })
+      setStartedAt(Date.now())
+      analyzer.current = createAnalyzer(exercise.id, { view, thresholds })
+      startTimer()
+      setStage('active')
+    }, 1000)
+    return () => clearTimeout(id)
+  }, [stage, count, settings.sound, startTimer, exercise.id, view, thresholds])
+
+  function begin() {
+    stopSpeaking()
+    if (settings.sound) beep()
+    setCount(settings.countdown)
+    setStage('countdown')
+  }
+  function togglePause() {
+    analyzer.current?.interrupt()
+    if (stage === 'active') pauseTimer()
+    else startTimer()
+    setStage(stage === 'active' ? 'paused' : 'active')
+  }
+  function finishSet() {
+    setSets([...sets, { reps }])
+    setReps(0)
+  }
+  function stop() {
+    pauseTimer()
+    stopSpeaking()
+    if (reps > 0) finishSet()
+    setStage('summary')
+  }
+  function save() {
+    const saved = addSession({
+      id: newId(),
+      personId: person.id,
+      exerciseId: exercise.id,
+      startedAt,
+      durationMs: Math.round(elapsed),
+      sets,
+      repSource: analyzed ? 'auto' : 'manual',
+      formScore,
+      loadKg,
+      kcal,
+      repLog: results,
+    })
+    if (saved) navigate('/progress')
+    else setSaveFailed(true)
+  }
+
+  const formScore = averageScore(results)
+
+  const wrongReps = results.filter(isWrong).length
+  const kcal = estimateKcal(exercise, elapsed, person.weightKg)
+
+  if (stage === 'summary') {
+    const problems = Object.keys(faults)
+      .map((id) => ({ ...faults[id], count: results.filter((r) => isWrong(r) && r.faults.includes(id)).length }))
+      .filter((f) => f.count > 0)
+      .sort((a, b) => b.count - a.count)
+    const totalReps = sets.reduce((sum, s) => sum + s.reps, 0)
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center p-6">
+        <h1 className="display text-3xl sm:text-4xl">{exercise.name} finished</h1>
+        <dl className="mt-8 divide-y divide-line border-y border-line">
+          <SummaryRow label="Time" value={formatDuration(elapsed)} />
+          {exercise.type === 'reps' && <SummaryRow label={analyzed ? 'Reps' : 'Reps, counted by hand'} value={totalReps} />}
+          {results.length > 0 && <SummaryRow label="Right and wrong" value={`${results.length - wrongReps} right, ${wrongReps} wrong`} />}
+          {loadKg && <SummaryRow label="Weight" value={`${loadKg} kg`} />}
+          {kcal !== null && <SummaryRow label="Calories, rough estimate" value={`${kcal < 1 ? 'Under 1' : Math.round(kcal)} kcal`} />}
+          {sets.length > 0 && <SummaryRow label="Reps in each set" value={sets.map((s) => s.reps).join(', ')} />}
+          <SummaryRow label="Form accuracy" value={formScore !== null ? `${Math.round(formScore)}%` : analyzed ? 'No reps to score' : 'Not measured yet'} />
+        </dl>
+        {problems.length > 0 && (
+          <section className="mt-6">
+            <h2 className="font-semibold">What to work on</h2>
+            <ul className="mt-2 space-y-1">
+              {problems.map((f) => (
+                <li key={f.summary} className="flex justify-between gap-4">
+                  <span>{f.summary}</span>
+                  <span className="text-mute">{f.count} of {plural(results.length, 'rep')}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {results.length > 0 && (
+          <RepReview
+            results={results} faults={faults}
+            onLabel={(index, label) => setResults(results.map((r, i) => (i === index ? { ...r, label } : r)))}
+          />
+        )}
+        {formScore !== null && (
+          <p className="mt-5 text-sm text-mute">
+            An estimate from body tracking. It can't see whether your back is rounded, and it doesn't replace a coach.
+          </p>
+        )}
+        {saveFailed && (
+          <p role="alert" className="mt-5 text-warn">
+            This browser refused to store the workout. Free up site storage or leave private browsing, then save again.
+          </p>
+        )}
+        <div className="mt-8 flex flex-wrap gap-3">
+          <button type="button" className="btn btn-primary" onClick={save}>Save workout</button>
+          <button type="button" className="btn btn-quiet" onClick={() => navigate(backTo)}>Discard workout</button>
+        </div>
+      </main>
+    )
+  }
+
+  const tracking = camera.status === 'live' && pose.status === 'ready'
+  const calibrating = stage === 'calibrate'
+  const inWorkout = stage === 'active' || stage === 'paused'
+
+  return (
+    <main className="flex min-h-dvh flex-col lg:h-dvh lg:flex-row">
+      <div className={`relative shrink-0 lg:h-full lg:flex-1 ${calibrating ? 'h-[60dvh]' : 'h-[76dvh]'}`}>
+        <CameraStage
+          videoRef={videoRef} canvasRef={canvasRef} camera={camera} pose={pose}
+          mirror={settings.mirror} showFrame={calibrating} ready={live.ready}
+        >
+          {tracking && calibrating && (
+            <FeedbackPanel
+              tone={live.hand ? 'info' : live.ready ? 'good' : 'warn'} progress={live.hand}
+              message={live.hand ? 'Keep your hand up' : live.ready ? 'Raise one hand to start' : live.position.message}
+            />
+          )}
+          {stage === 'active' && (
+            <FeedbackPanel
+              tone={live.hand ? 'info' : tracking ? live.message?.tone ?? 'info' : 'warn'} progress={live.hand}
+              message={live.hand ? 'Keep your hand up to pause' : tracking ? live.message?.text ?? 'Tracking your body' : 'Body tracking is not running.'}
+            />
+          )}
+          {stage === 'active' && analyzed && tracking && <DepthGauge depth={live.depth} />}
+          {stage === 'paused' && <FeedbackPanel tone="info" progress={live.hand} message={live.hand ? 'Keep your hand up' : 'Paused. Raise one hand to continue'} />}
+          {inWorkout && (exercise.type === 'hold' || !analyzed
+            ? <BigReadout value={formatClock(elapsed)} />
+            : <BigReadout value={reps} note={results.length ? `${results.length - wrongReps} right, ${wrongReps} wrong` : null} />)}
+          {stage === 'countdown' && (
+            <div className="absolute inset-0 grid place-items-center bg-black/40">
+              <output aria-live="assertive" className="numeral text-[min(50vw,40dvh)] text-lime">{count}</output>
+            </div>
+          )}
+        </CameraStage>
+      </div>
+
+      <aside className="flex flex-col gap-7 p-5 sm:p-7 lg:w-96 lg:shrink-0 lg:overflow-y-auto">
+        <header className="flex items-start justify-between gap-3">
+          <div>
+            {calibrating && (
+              <Link to={backTo} className="mb-3 inline-flex items-center gap-1.5 text-mute hover:text-white">
+                <ArrowLeft aria-hidden="true" className="size-4" /> All exercises
+              </Link>
+            )}
+            <h1 className="display text-2xl">{exercise.name}</h1>
+          </div>
+          <button
+            type="button" className="btn btn-quiet size-11 shrink-0 p-0" aria-pressed={settings.voice}
+            aria-label="Voice feedback" title={settings.voice ? 'Turn voice feedback off' : 'Turn voice feedback on'}
+            onClick={() => {
+              if (settings.voice) stopSpeaking()
+              updateSettings({ voice: !settings.voice })
+            }}
+          >
+            {settings.voice ? <Volume2 aria-hidden="true" className="size-5" /> : <VolumeX aria-hidden="true" className="size-5 text-mute" />}
+          </button>
+        </header>
+
+        {(calibrating || stage === 'countdown') && (
+          <>
+            <section>
+              <h2 className="mb-3 font-semibold">Get into position</h2>
+              {exercise.views.length > 1 && (
+                <div role="group" aria-label="Camera angle" className="mb-3 flex gap-1 rounded-lg bg-raised p-1">
+                  {exercise.views.map((v) => (
+                    <button
+                      key={v} type="button" aria-pressed={view === v} disabled={!calibrating} onClick={() => setView(v)}
+                      className={`flex-1 cursor-pointer rounded-md px-3 py-2 font-medium ${view === v ? 'bg-white text-black' : 'text-mute hover:text-white'}`}
+                    >
+                      {v === 'side' ? 'Side view' : 'Front view'}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="text-mute">
+                {VIEW_HELP[view]} Place the camera 2 to 3 meters away. {exercise.cameraTip}
+              </p>
+            </section>
+
+            <section aria-label="Position checks">
+              <PositionChecklist checks={live.position.checks} />
+            </section>
+
+            {people.length > 1 && (
+              <label className="block">
+                <span className="mb-1.5 block text-mute">Who is training</span>
+                <select className="field w-full" value={person.id} disabled={!calibrating} onChange={(e) => selectPerson(e.target.value)}>
+                  {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+            )}
+            {exercise.weighted && (
+              <label className="block">
+                <span className="mb-1.5 block text-mute">Weight you are lifting (kg)</span>
+                <input className="field w-full" type="number" inputMode="decimal" min="0" max="500" step="any" value={loadText} onChange={(e) => setLoadText(e.target.value)} />
+              </label>
+            )}
+
+            {camera.devices.length > 1 && (
+              <label className="block">
+                <span className="mb-1.5 block text-mute">Camera</span>
+                <select className="field w-full" value={camera.activeId} disabled={!calibrating} onChange={(e) => updateSettings({ cameraId: e.target.value })}>
+                  {camera.devices.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>)}
+                </select>
+              </label>
+            )}
+
+            <div className="sticky bottom-0 -mb-5 mt-auto space-y-3 bg-black py-4 lg:static lg:mb-0 lg:py-0">
+              {stage === 'countdown' ? (
+                <button type="button" className="btn btn-quiet w-full" onClick={() => setStage('calibrate')}>Cancel</button>
+              ) : (
+                <>
+                  <button type="button" className={`btn w-full ${live.ready ? 'btn-primary' : 'btn-quiet'}`} disabled={!tracking} onClick={begin}>
+                    {live.ready ? 'Start workout' : 'Start without full tracking'}
+                  </button>
+                  <p className="text-sm text-mute">
+                    Phone out of reach? Step back and raise one hand above your head for 2 seconds. You then get{' '}
+                    {plural(settings.countdown, 'second')} to get ready.
+                  </p>
+                </>
+              )}
+            </div>
+          </>
+        )}
+
+        {inWorkout && (
+          <>
+            {exercise.type === 'reps' && (
+              <RepCounter reps={reps} set={sets.length + 1} onChange={setReps} automatic={analyzed} disabled={stage === 'paused'} />
+            )}
+            <WorkoutTimer elapsed={elapsed} paused={stage === 'paused'} large={exercise.type === 'hold'} />
+            <p className="text-mute">Raise one hand to finish the set and pause.</p>
+            <section>
+              <h2 className="text-mute">Form</h2>
+              {!analyzed && <p className="font-semibold">Not analyzed yet</p>}
+              {analyzed && formScore === null && <p className="font-semibold">Scored after your first rep</p>}
+              {analyzed && formScore !== null && (
+                <p>
+                  <span className="numeral text-5xl">{Math.round(formScore)}%</span>
+                  <span className="ml-3 text-mute">last rep {results.at(-1).score}%</span>
+                </p>
+              )}
+              <ul className="mt-3 list-disc space-y-1 pl-5 text-mute">
+                {exercise.cues.map((cue) => <li key={cue}>{cue}</li>)}
+              </ul>
+            </section>
+            <div className="sticky bottom-0 -mb-5 mt-auto grid grid-cols-2 gap-3 bg-black py-4 lg:static lg:mb-0 lg:py-0">
+              {exercise.type === 'reps' && (
+                <button type="button" className="btn btn-quiet col-span-2" disabled={reps === 0 || stage === 'paused'} onClick={finishSet}>Finish set</button>
+              )}
+              <button type="button" className="btn btn-quiet" onClick={togglePause}>
+                {stage === 'paused' ? <><Play aria-hidden="true" className="size-5" /> Resume</> : <><Pause aria-hidden="true" className="size-5" /> Pause</>}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={stop}>
+                <Square aria-hidden="true" className="size-4 fill-current" /> Stop
+              </button>
+            </div>
+          </>
+        )}
+
+        {tracking && (
+          <p className="text-sm text-mute">Tracking at {plural(pose.fps, 'frame')} per second on your {pose.delegate}</p>
+        )}
+      </aside>
+    </main>
+  )
+}
+
+function SummaryRow({ label, value }) {
+  return (
+    <div className="flex justify-between gap-4 py-3.5">
+      <dt className="text-mute">{label}</dt>
+      <dd className="font-semibold">{value}</dd>
+    </div>
+  )
+}
