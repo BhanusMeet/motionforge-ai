@@ -25,6 +25,7 @@ import { addWorkout } from '../data/workouts.js'
 import { extractFeatures } from '../training/features.js'
 import { decide, predict } from '../training/formModel.js'
 import { decidePersonal } from '../training/personalModel.js'
+import { getPlacement } from '../guide/placement.js'
 import { STEPS, describeFault } from '../guide/steps.js'
 import { useCamera } from '../hooks/useCamera.js'
 import { usePoseDetection } from '../hooks/usePoseDetection.js'
@@ -40,11 +41,6 @@ const REP_MESSAGE_MS = 2500 // how long the verdict on a rep stays on screen
 const FIX_MS = 6000 // how long the guide shows the right way after a mistake
 const INTRO_WORKOUTS = 3 // the introduction plays by itself until an exercise has been saved this often
 const speakNext = (text) => speak(text, { interrupt: false })
-
-const VIEW_HELP = {
-  side: 'Stand side-on, so the camera sees your profile.',
-  front: 'Stand facing the camera.',
-}
 
 /**
  * One workout: guide (how to do it), calibrate, countdown, active (or paused), summary.
@@ -97,6 +93,8 @@ export default function LiveSession({ exercise }) {
   const [share, setShare] = useState(true)
   const verdict = useRef(null) // { tone, text, until }
   const fix = useRef(null) // { fault, until }: the mistake the guide is showing
+  const placement = getPlacement(exercise, view)
+  const quietUntil = useRef(0) // lets the placement instruction finish before anything else is said
   const reachedDepth = useRef(false)
   const [hold, setHold] = useState({ heldMs: 0, goodMs: 0, faultMs: {} }) // timed holds only
   const [results, setResults] = useState([]) // one { score, faults, metrics, label } per rep the camera counted
@@ -161,7 +159,7 @@ export default function LiveSession({ exercise }) {
       reachedDepth.current = analysis.phase !== 'rest' && (deep || reachedDepth.current)
     }
     if (settings.voice) {
-      if (stage === 'calibrate') voice.update(position.ready ? 'You are in position. Raise one hand to start.' : position.message, now)
+      if (stage === 'calibrate' && performance.now() > quietUntil.current) voice.update(position.ready ? 'You are in position. Raise one hand to start.' : position.message, now)
       else if (stage === 'active') voice.update(message.spoken ? message.text : null, now)
     }
     if (now - lastUi.current >= UI_INTERVAL_MS) {
@@ -260,6 +258,13 @@ export default function LiveSession({ exercise }) {
     }, 2200 + 60 * text.length)
     return () => clearTimeout(id)
   }, [stage, step, camera.status, exercise.id, settings.voice])
+
+  // Where to be depends on the exercise, so say it before judging it.
+  useEffect(() => {
+    if (stage !== 'calibrate' || camera.status !== 'live' || !settings.voice) return
+    quietUntil.current = performance.now() + 1500 + 60 * placement.text.length
+    speak(placement.text)
+  }, [stage, camera.status, settings.voice, placement.text])
 
   // Limits for this person: their level, plus what earlier corrections taught.
   const thresholds = useMemo(() => getThresholds(exercise.id, {
@@ -517,7 +522,7 @@ export default function LiveSession({ exercise }) {
                 </div>
               )}
               <p className="text-mute">
-                {VIEW_HELP[view]} Place the camera 2 to 3 meters away. {exercise.cameraTip}
+                {placement.text} Place the camera 2 to 3 meters away. {exercise.cameraTip}
               </p>
             </section>
 

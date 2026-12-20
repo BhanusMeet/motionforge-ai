@@ -20,7 +20,7 @@ function play(id, options = {}, { range = 1, pace = {}, seconds = 12, fps = 30, 
   let last
   for (let t = 0; t < seconds * 1000; t += 1000 / fps) {
     const p = hold ? 1 : squatDepthAt(t, { depth: range, ...pace })
-    last = analyzer.update(MOVEMENTS[id](p, { ...noise, ...options }), t, ASPECT)
+    last = analyzer.update(MOVEMENTS[id](p, { view, ...noise, ...options }), t, ASPECT)
     last.faults.forEach((f) => seen.add(f))
     if (last.event) events.push(last.event)
   }
@@ -56,8 +56,14 @@ describe('every rep exercise', () => {
   })
   it.each(REP_IDS)('%s: gives up the rep when the body disappears', (id) => {
     const analyzer = createAnalyzer(id, { view: getExercise(id).views[0] })
-    for (let t = 0; t < 2000; t += 33) analyzer.update(MOVEMENTS[id](squatDepthAt(t)), t, ASPECT)
+    for (let t = 0; t < 2000; t += 33) analyzer.update(MOVEMENTS[id](squatDepthAt(t), { view: getExercise(id).views[0] }), t, ASPECT)
     for (let t = 2000; t < 3000; t += 33) expect(analyzer.update(null, t, ASPECT).event).toBe(null)
+  })
+})
+
+describe('front kick', () => {
+  it.each(['side', 'front'])('counts good kicks from the %s', (view) => {
+    for (const fps of [12, 30]) expect(play('front-kick', { view }, { fps }).reps.map((r) => r.faults)).toEqual([[], [], []])
   })
 })
 
@@ -93,11 +99,13 @@ describe('wrong movement is marked wrong', () => {
     ['glute-bridge', { heelRise: 0.07 }, 'heels'],
     ['lunge', { heelRise: 0.07 }, 'heels'],
     ['romanian-deadlift', { heelRise: 0.07 }, 'heels'],
-    ['front-kick', { heelRise: 0.08 }, 'heels'],
+    ['front-kick', { view: 'side', heelRise: 0.08 }, 'heels'],
+    ['front-kick', { view: 'front', chamber: false }, 'swing'],
+    ['front-kick', { view: 'front', sideLean: 28 }, 'sideways'],
     ['jumping-jack', { feet: 0.07 }, 'feet'],
-    ['front-kick', { chamber: false }, 'chamber'],
-    ['front-kick', { extend: false, height: 1.4 }, 'extend'],
-    ['front-kick', { lean: 45 }, 'lean'],
+    ['front-kick', { view: 'side', chamber: false }, 'chamber'],
+    ['front-kick', { view: 'side', extend: false, height: 1.4 }, 'extend'],
+    ['front-kick', { view: 'side', lean: 45 }, 'lean'],
   ])('%s %o: %s', (id, options, fault) => {
     const { reps } = play(id, options)
     expect(reps).toHaveLength(3)

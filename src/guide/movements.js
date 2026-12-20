@@ -113,12 +113,22 @@ export const MOVEMENTS = {
     const ankle = { x: mix(0.05, feet, p), y: FLOOR }
     return facing(() => ({ ...standing, ankle, knee: { x: (0.05 + ankle.x) / 2, y: FLOOR - LEG }, shoulder: shoulderAt, elbow: out(shoulderAt, ARM, raise), wrist: out(shoulderAt, 2 * ARM, raise) }), o)
   },
-  'front-kick'(p, { chamber = true, extend = true, lean = 8, height = 1, heelRise = 0, ...o } = {}) {
+  'front-kick'(p, { chamber = true, extend = true, lean = 8, height = 1, heelRise = 0, view = 'side', sideLean = 0, ...o } = {}) {
     const hip = { x: 0, y: FLOOR - 2 * LEG }
     const shoulder = out(hip, TORSO, 180 + lean * p)
     const thigh = chamber ? Math.min(1, p * 1.8) * 80 * height : p * 85 * height
     const fold = chamber ? (p < 0.55 ? (p / 0.55) * 100 : extend ? 100 * (1 - (p - 0.55) / 0.45) : mix(100, 60, (p - 0.55) / 0.45)) : 5
     const knee = out(hip, LEG, thigh)
+    if (view === 'front') {
+      // The same kick seen head-on: heights stay, forward movement disappears.
+      const ankle = out(knee, LEG, thigh - fold)
+      const tip = TORSO * Math.sin(sideLean * p * RAD)
+      return facing((sign) => {
+        const top = { x: 0.09 + sign * tip, y: shoulder.y }
+        const leg = sign > 0 ? [knee.y, ankle.y] : [FLOOR - LEG, FLOOR]
+        return { hip: { x: 0.05, y: hip.y }, knee: { x: 0.06, y: leg[0] }, ankle: { x: 0.05, y: leg[1] }, shoulder: top, elbow: out(top, ARM, 25), wrist: out(top, ARM * 1.3, 5) }
+      }, o)
+    }
     const arms = { shoulder, elbow: out(shoulder, ARM, 20), wrist: out(shoulder, 2 * ARM, 20) }
     const support = { ...arms, hip, knee: { x: 0, y: FLOOR - LEG }, ankle: { x: 0, y: FLOOR }, heelUp: heelRise * p }
     return fromSide({ ...arms, hip, knee, ankle: out(knee, LEG, thigh - fold) }, o, support)

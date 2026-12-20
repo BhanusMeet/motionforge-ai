@@ -2,6 +2,8 @@
  * What the app knows about each exercise before any movement analysis.
  *
  * views    camera angles that work, recommended first
+ * guideView  angle the moving guide is drawn from, when that shows the movement better than the camera's
+ * floor    done on the floor, so the whole body must fit lengthways
  * regions  body regions the camera must see (keys of REGIONS)
  * joints   angles drawn on the overlay (keys of JOINTS)
  * frontJoints  replaces `joints` in front view, for limbs that bend toward the camera and can't be measured there
@@ -30,7 +32,8 @@ export const EXERCISES = [
     cues: ['Hold the weight close to your chest', 'Keep your chest up as you lower', 'Push through your whole foot to stand'],
   },
   {
-    id: 'pushup', mode: 'gym', name: 'Push-up', type: 'reps',
+    id: 'pushup', mode: 'gym', name: 'Push-up', type: 'reps', floor: true,
+    positioning: { minBodySize: 0.35 }, // lying down uses the picture's width
     views: ['side'], regions: FULL_BODY, joints: ['elbow', 'hip'],
     cues: ['Hands slightly wider than your shoulders', 'Keep a straight line from head to heels', 'Lower with control'],
     cameraTip: 'Put the camera low, close to floor height.',
@@ -41,7 +44,8 @@ export const EXERCISES = [
     cues: ['Take a long enough step to stay stable', 'Lower your back knee toward the floor', 'Keep your torso upright'],
   },
   {
-    id: 'glute-bridge', mode: 'gym', name: 'Glute bridge', type: 'reps',
+    id: 'glute-bridge', mode: 'gym', name: 'Glute bridge', type: 'reps', floor: true,
+    positioning: { minBodySize: 0.35 }, // lying down uses the picture's width
     views: ['side'], regions: FULL_BODY, joints: ['hip', 'knee'],
     cues: ['Lie on your back with your knees bent', 'Keep your feet close to your hips', 'Lift until shoulders, hips and knees line up'],
     cameraTip: 'Put the camera low, close to floor height.',
@@ -79,7 +83,8 @@ export const EXERCISES = [
     cues: ['Push your hips back', 'Keep the weight close to your legs', 'Keep your back neutral'],
   },
   {
-    id: 'plank', mode: 'gym', name: 'Plank', type: 'hold',
+    id: 'plank', mode: 'gym', name: 'Plank', type: 'hold', floor: true,
+    positioning: { minBodySize: 0.35 }, // lying down uses the picture's width
     views: ['side'], regions: FULL_BODY, joints: ['hip', 'elbow'],
     cues: ['Elbows under your shoulders', 'Keep your hips level with your body', 'Keep breathing'],
     cameraTip: 'Put the camera low, close to floor height.',
@@ -91,9 +96,9 @@ export const EXERCISES = [
   },
   {
     id: 'front-kick', mode: 'martial', name: 'Front kick', type: 'reps',
-    views: ['side'], regions: FULL_BODY, joints: ['knee', 'hip'],
+    views: ['front', 'side'], guideView: 'side', regions: FULL_BODY, joints: ['knee', 'hip'], frontJoints: [],
     cues: ['Lift your knee before you extend', 'Keep your standing knee slightly bent', 'Pull the foot back before you set it down'],
-    cameraTip: 'Leave space in front of you for the kick.',
+    cameraTip: 'Put the camera at hip height and stay far enough back that your foot can never reach it.',
   },
 ]
 
