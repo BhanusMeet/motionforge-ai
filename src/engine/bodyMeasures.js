@@ -2,8 +2,8 @@ import { calculateAngle, calculateDistance, validateLandmarkVisibility } from '.
 import { LM } from './landmarks.js'
 
 const SIDE_POINTS = {
-  left: { shoulder: LM.LEFT_SHOULDER, elbow: LM.LEFT_ELBOW, wrist: LM.LEFT_WRIST, hip: LM.LEFT_HIP, knee: LM.LEFT_KNEE, ankle: LM.LEFT_ANKLE },
-  right: { shoulder: LM.RIGHT_SHOULDER, elbow: LM.RIGHT_ELBOW, wrist: LM.RIGHT_WRIST, hip: LM.RIGHT_HIP, knee: LM.RIGHT_KNEE, ankle: LM.RIGHT_ANKLE },
+  left: { shoulder: LM.LEFT_SHOULDER, elbow: LM.LEFT_ELBOW, wrist: LM.LEFT_WRIST, hip: LM.LEFT_HIP, knee: LM.LEFT_KNEE, ankle: LM.LEFT_ANKLE, heel: LM.LEFT_HEEL, toe: LM.LEFT_FOOT_INDEX },
+  right: { shoulder: LM.RIGHT_SHOULDER, elbow: LM.RIGHT_ELBOW, wrist: LM.RIGHT_WRIST, hip: LM.RIGHT_HIP, knee: LM.RIGHT_KNEE, ankle: LM.RIGHT_ANKLE, heel: LM.RIGHT_HEEL, toe: LM.RIGHT_FOOT_INDEX },
 }
 
 /** The points of one body side by name. A point the camera can't really see is null. */
@@ -29,6 +29,11 @@ export function leanOf(lower, upper, aspect) {
   if (!lower || !upper) return null
   return Math.atan2(Math.abs(upper.x - lower.x) * aspect, lower.y - upper.y) * (180 / Math.PI)
 }
+
+/** How far the heel is above the toes, as a fraction of the shin's length. Compare with the start position. */
+export const heelHeight = ({ knee, ankle, heel, toe }, aspect) => (all(knee, ankle, heel, toe) ? (toe.y - heel.y) / distance(knee, ankle, aspect) : null)
+/** Change since the start position, or null when either is unknown. */
+export const since = (value, start) => (value == null || start === undefined ? null : value - start)
 
 /**
  * For a body that should be straight and roughly level: how far `middle` hangs below (+) or rises

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { squatLandmarks } from '../testing/squatModel.js'
+import { squatLandmarks } from '../guide/squatModel.js'
 import { createHandRaise, isOneHandRaised } from './handRaise.js'
 import { LM } from './landmarks.js'
 import { getThresholds } from './movementAnalyzer.js'

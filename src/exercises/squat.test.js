@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createRepCounter } from '../engine/repCounter.js'
-import { squatDepthAt, squatLandmarks } from '../testing/squatModel.js'
+import { squatDepthAt, squatLandmarks } from '../guide/squatModel.js'
 import { createAnalyzer } from './squat.js'
 
 const ASPECT = 16 / 9

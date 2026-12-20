@@ -1,8 +1,8 @@
 import { LANDMARK_COUNT, LM } from '../engine/landmarks.js'
 
 /**
- * TEST ONLY, never imported by the app. A jointed figure doing squats, projected to landmarks,
- * so analysis can be checked against movement whose depth and faults are known exactly.
+ * A jointed figure doing squats, projected to landmarks. The moving guide is drawn from it, and tests check
+ * analysis against it, because its depth and faults are known exactly. Never used as camera input in the app.
  * Units are frame heights; `down` runs from 0 (standing) to 1 (thighs level).
  */
 export function squatLandmarks(down, { view = 'side', aspect = 16 / 9, lean = 40, heelRise = 0, kneeIn = 0, tiltBy = 0, feet = 1, shoulderLean = null, shift = 0, scale = 1, noise = 0, random = Math.random } = {}) {

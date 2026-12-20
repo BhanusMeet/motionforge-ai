@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS = {
   mirror: true,
   model: 'full', // 'full' | 'lite'
   showAngles: true,
+  guide: 'auto', // 'auto' = beginners always, others after mistakes | 'always' | 'mistakes'
   voice: true,
   sound: true,
   countdown: 5,

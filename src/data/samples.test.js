@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { squatLandmarks } from '../testing/squatModel.js'
+import { squatLandmarks } from '../guide/squatModel.js'
 import { toSession, toWorkout } from './convert.js'
 import { STORED_LANDMARKS, createRecorder, toLandmarks, zoomToBody } from './sampleFormat.js'
 

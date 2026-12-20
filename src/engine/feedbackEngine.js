@@ -27,14 +27,17 @@ export function createFeedbackEngine({ speak, queue = speak, settleMs = 900, coo
       speak(message)
       return true
     },
-    /** Says something that always matters, such as the rep number, plus advice if that isn't repetitive. */
-    announce(always, advice, now) {
+    /**
+     * Says something that always matters, such as the rep number, plus advice if that isn't repetitive.
+     * `short` replaces `always` when the advice is left out.
+     */
+    announce(always, advice, now, short = always) {
       const fresh = advice && now - (spokenAt.get(advice) ?? -Infinity) >= repeatMs
       if (fresh) {
         lastSpokenAt = now
         spokenAt.set(advice, now)
       }
-      const text = [always, fresh && advice].filter(Boolean).join('. ')
+      const text = [fresh ? always : short, fresh && advice].filter(Boolean).join('. ')
       if (text) queue(text)
     },
   }

@@ -1,7 +1,8 @@
 import { Trash2 } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { FormTrendChart, WeeklyChart } from '../components/Charts/Charts.jsx'
 import { PageHeader } from '../components/ui/PageHeader.jsx'
+import { BeginnerPlan } from '../components/ui/BeginnerPlan.jsx'
 import { ShareStatus } from '../components/ui/ShareStatus.jsx'
 import { SyncStatus } from '../components/ui/SyncStatus.jsx'
 import { deleteWorkout } from '../data/workouts.js'
@@ -15,6 +16,7 @@ const nameOf = (id) => getExercise(id)?.name ?? id
 
 export default function Progress() {
   const { status, list: sessions } = useWorkouts()
+  const justTrained = useLocation().state?.learned !== undefined
   async function remove(id) {
     if (!window.confirm('Delete this workout? This cannot be undone.')) return
     try {
@@ -49,6 +51,7 @@ export default function Progress() {
       <PageHeader title="Progress" />
       <SyncStatus />
       <ShareStatus />
+      {justTrained && <div className="mb-12"><BeginnerPlan /></div>}
       <dl className="grid grid-cols-3 gap-4 border-y border-line py-6">
         {stats.map(([label, value]) => (
           <div key={label} className="flex flex-col-reverse justify-end">

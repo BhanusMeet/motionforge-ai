@@ -110,13 +110,17 @@ Holds (plank, horse stance) keep the fixed rules. If you change `src/training/fe
 `FEATURE_VERSION`: older models stop, and samples whose recording is gone can't be used for the new version.
 
 To add an exercise: write a module like `src/exercises/lunge.js`, add it to `catalog.js` and `figures.js`, and
-list it in `src/engine/movementAnalyzer.js`. `src/testing/` holds simulated movement for tests and is never in the app.
+list it in `src/engine/movementAnalyzer.js`. Add its movement to
+`src/guide/movements.js` and its steps to `src/guide/steps.js`: the moving guide is drawn from them, and tests play the
+same movement to the checks. Targets and starting weights are in `src/coach/plan.js`.
 
 ## Layout
 
 ```
 src/engine/      Detection, angles, positioning checks, feedback timing. No React.
 src/exercises/   What each exercise needs from the camera, and its movement logic
+src/guide/       The moving guide: jointed figures and the steps it explains
+src/coach/       Beginner plan, targets and suggested weights
 src/hooks/       Camera, detection loop, timer, stored data
 src/components/  UI parts
 src/pages/       One file per screen; LiveSession.jsx is the workout

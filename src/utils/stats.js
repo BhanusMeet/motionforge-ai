@@ -97,6 +97,10 @@ export function averageScore(reps) {
   return scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null
 }
 
+/** One point for each right rep, and for every 5 seconds held in good form. */
+export const countPoints = (reps, goodHoldMs = 0) => reps.filter((r) => !isWrong(r)).length + Math.floor(goodHoldMs / 5000)
+export const sessionPoints = (s) => (s.holdMs ? countPoints([], (s.holdMs * (s.formScore ?? 0)) / 100) : countPoints(s.repLog ?? []))
+
 // Moderate-effort MET values from the Compendium of Physical Activities.
 const metOf = (exercise) => (exercise.mode === 'martial' ? 5.3 : exercise.weighted ? 3.5 : 3.8)
 

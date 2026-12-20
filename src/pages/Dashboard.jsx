@@ -1,12 +1,13 @@
 import { Link } from 'react-router'
 import { WeeklyChart } from '../components/Charts/Charts.jsx'
 import { ExerciseFigure } from '../components/ExerciseCard/ExerciseFigure.jsx'
+import { BeginnerPlan } from '../components/ui/BeginnerPlan.jsx'
 import { OldWorkouts, SyncStatus } from '../components/ui/SyncStatus.jsx'
 import { getFaults } from '../engine/movementAnalyzer.js'
 import { EXERCISES, exercisePath, getExercise } from '../exercises/catalog.js'
 import { useAccount, useWorkouts } from '../hooks/useStore.js'
 import { formatDate, formatDuration, plural } from '../utils/format.js'
-import { getFeedbackHistory, getPerformance, getTotals, getWeeklyActivity, sessionReps } from '../utils/stats.js'
+import { getFeedbackHistory, getPerformance, getTotals, getWeeklyActivity, sessionPoints, sessionReps } from '../utils/stats.js'
 
 const nameOf = (id) => getExercise(id)?.name ?? id
 
@@ -47,13 +48,13 @@ export default function Dashboard() {
     <>
       <h1 className="display text-4xl sm:text-5xl">Welcome, {profile.name}</h1>
       <p className="mt-3 text-lg text-mute">
-        {unknown ? 'Getting your workouts' : totals.workouts ? `Your last workout was ${nameOf(sessions[0].exerciseId).toLowerCase()}, ${formatDate(sessions[0].startedAt)}.` : 'Pick a movement below for your first workout.'}
+        {unknown ? 'Getting your workouts' : totals.workouts ? `Your last workout was ${nameOf(sessions[0].exerciseId).toLowerCase()}, ${formatDate(sessions[0].startedAt)}.` : profile.level === 'beginner' ? 'Your first workout is ready below.' : 'Pick a movement below for your first workout.'}
       </p>
       <SyncStatus />
       <OldWorkouts />
 
-      <dl className="mt-8 grid grid-cols-3 gap-4 border-y border-line py-6">
-        {[['Workouts', totals.workouts.toLocaleString('en')], ['Reps', totals.reps.toLocaleString('en')], ['Training time', formatDuration(totals.durationMs)]].map(([label, value]) => (
+      <dl className="mt-8 grid grid-cols-2 gap-x-4 gap-y-6 border-y border-line py-6 sm:grid-cols-4">
+        {[['Workouts', totals.workouts.toLocaleString('en')], ['Reps', totals.reps.toLocaleString('en')], ['Training time', formatDuration(totals.durationMs)], ['Points', sessions.reduce((sum, s) => sum + sessionPoints(s), 0).toLocaleString('en')]].map(([label, value]) => (
           <div key={label} className="flex flex-col-reverse justify-end">
             <dt className="mt-1 text-mute">{label}</dt>
             <dd className="numeral text-4xl sm:text-6xl">{unknown ? <span className="text-mute" aria-label="Not loaded yet">-</span> : value}</dd>
@@ -61,8 +62,10 @@ export default function Dashboard() {
         ))}
       </dl>
 
+      {!unknown && <BeginnerPlan />}
+
       <section className="mt-10">
-        <h2 className="mb-2 text-xl font-semibold">Start a workout</h2>
+        <h2 className="mb-2 text-xl font-semibold">{profile.level === 'beginner' ? 'Or pick any movement' : 'Start a workout'}</h2>
         <Lineup />
       </section>
 

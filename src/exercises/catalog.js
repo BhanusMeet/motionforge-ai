@@ -7,6 +7,7 @@
  * frontJoints  replaces `joints` in front view, for limbs that bend toward the camera and can't be measured there
  * type     'reps' or 'hold'
  * weighted  done with a weight, so ask how heavy
+ * each     the weight is per hand, not in total
  * positioning  overrides for POSITION_DEFAULTS
  *
  * Movement analysis lives beside this file, one module per exercise, listed in engine/movementAnalyzer.js.
@@ -53,20 +54,20 @@ export const EXERCISES = [
     positioning: { maxBodySize: 0.8 },
   },
   {
-    id: 'bicep-curl', mode: 'gym', name: 'Bicep curl', type: 'reps', weighted: true,
+    id: 'bicep-curl', mode: 'gym', name: 'Bicep curl', type: 'reps', weighted: true, each: true,
     views: ['front', 'side'], regions: UPPER_BODY, joints: ['elbow', 'shoulder'], frontJoints: [],
     cues: ['Keep your elbows beside your ribs', 'Avoid swinging your body', 'Lower the weight slowly'],
     positioning: UPPER_BODY_SIZE,
   },
   {
-    id: 'shoulder-press', mode: 'gym', name: 'Shoulder press', type: 'reps', weighted: true,
+    id: 'shoulder-press', mode: 'gym', name: 'Shoulder press', type: 'reps', weighted: true, each: true,
     views: ['front'], regions: UPPER_BODY, joints: ['elbow', 'shoulder'],
     cues: ['Start with the weights at shoulder height', 'Press up without arching your lower back', 'Move both arms together'],
     cameraTip: 'Leave space above your head for your arms.',
     positioning: { ...UPPER_BODY_SIZE, maxBodySize: 0.8 },
   },
   {
-    id: 'lateral-raise', mode: 'gym', name: 'Lateral raise', type: 'reps', weighted: true,
+    id: 'lateral-raise', mode: 'gym', name: 'Lateral raise', type: 'reps', weighted: true, each: true,
     views: ['front'], regions: UPPER_BODY, joints: ['shoulder', 'elbow'],
     cues: ['Keep a soft bend in your elbows', 'Raise to about shoulder height', 'Avoid shrugging'],
     cameraTip: 'Leave space on both sides for your arms.',

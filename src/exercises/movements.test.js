@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createAnalyzer, getFaults, getThresholds } from '../engine/movementAnalyzer.js'
-import { MOVEMENTS } from '../testing/movements.js'
-import { squatDepthAt } from '../testing/squatModel.js'
+import { MOVEMENTS } from '../guide/movements.js'
+import { squatDepthAt } from '../guide/squatModel.js'
 import { EXERCISES, getExercise } from './catalog.js'
 
 const ASPECT = 16 / 9
@@ -90,6 +90,10 @@ describe('wrong movement is marked wrong', () => {
     ['romanian-deadlift', { knees: 75 }, 'squatting'],
     ['romanian-deadlift', { reach: 45 }, 'away'],
     ['glute-bridge', { feet: 0.33 }, 'feet'],
+    ['glute-bridge', { heelRise: 0.07 }, 'heels'],
+    ['lunge', { heelRise: 0.07 }, 'heels'],
+    ['romanian-deadlift', { heelRise: 0.07 }, 'heels'],
+    ['front-kick', { heelRise: 0.08 }, 'heels'],
     ['jumping-jack', { feet: 0.07 }, 'feet'],
     ['front-kick', { chamber: false }, 'chamber'],
     ['front-kick', { extend: false, height: 1.4 }, 'extend'],

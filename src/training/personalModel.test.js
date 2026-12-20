@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createRecorder } from '../data/sampleFormat.js'
-import { squatDepthAt, squatLandmarks } from '../testing/squatModel.js'
+import { squatDepthAt, squatLandmarks } from '../guide/squatModel.js'
 import { extractFeatures } from './features.js'
 import { decidePersonal, emptyPersonal, isTrusted, learnSession, personalChance } from './personalModel.js'
 

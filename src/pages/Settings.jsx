@@ -88,6 +88,13 @@ export default function Settings() {
       </p>
 
       <Group title="Feedback">
+        <Row label="Moving guide" help="The figure that shows you how to do the exercise">
+          <select className="field" value={settings.guide} onChange={(e) => updateSettings({ guide: e.target.value })}>
+            <option value="auto">Automatic</option>
+            <option value="always">Always on</option>
+            <option value="mistakes">Only after mistakes</option>
+          </select>
+        </Row>
         <Toggle name="voice" label="Voice feedback" disabled={!canSpeak}
           help={canSpeak ? 'Reads advice and rep counts out loud' : 'This browser has no speech support'} />
         <Toggle name="sound" label="Sounds" help="Beeps for the countdown and when you reach good range" />
